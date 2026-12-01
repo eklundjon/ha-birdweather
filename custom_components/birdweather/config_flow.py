@@ -58,6 +58,20 @@ from .const import (
 
 SECTION_ADVANCED = "advanced"
 
+# Every numeric option is a whole number, but NumberSelector always returns a
+# float (3 comes back as 3.0). Stored as floats, they'd reach GraphQL Int fields
+# (rarity_period_months is a topSpecies period count), which reject 3.0.
+_INT_OPTIONS = (
+    CONF_NOTABLE_RARITY_WEIGHT,
+    CONF_ABSENCE_DAYS,
+    CONF_FEED_MIN_CONFIDENCE,
+    CONF_ALERT_MIN_CONFIDENCE,
+    CONF_RECENT_WINDOW_HOURS,
+    CONF_SCAN_INTERVAL,
+    CONF_RARITY_PERIOD_MONTHS,
+    CONF_NEW_SPECIES_WINDOW_DAYS,
+)
+
 
 def _station_label(s: dict[str, Any]) -> str:
     region = s.get("state") or s.get("country") or ""
@@ -223,6 +237,9 @@ class BirdWeatherOptionsFlow(OptionsFlow):
             # back to top-level so the coordinator reads plain options.
             data = {k: v for k, v in user_input.items() if k != SECTION_ADVANCED}
             data.update(user_input.get(SECTION_ADVANCED, {}))
+            for key in _INT_OPTIONS:
+                if key in data:
+                    data[key] = int(data[key])
             return self.async_create_entry(title="", data=data)
 
         opts = self.config_entry.options
