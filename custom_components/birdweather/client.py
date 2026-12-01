@@ -488,7 +488,9 @@ class BirdWeatherClient:
             {
                 "id": station_id,
                 "ids": [station_id],
-                "period": {"count": months, "unit": "month"},
+                # int(): options saved by earlier versions hold floats (2.0),
+                # and InputDuration.count is a GraphQL Int that rejects them.
+                "period": {"count": int(months), "unit": "month"},
                 "limit": limit,
             },
         )
