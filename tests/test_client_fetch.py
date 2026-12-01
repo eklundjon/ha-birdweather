@@ -258,6 +258,14 @@ async def test_get_baseline_count_asks_for_birds_only() -> None:
     assert session.requests[0]["variables"]["ids"] == ["1"]
 
 
+async def test_get_baseline_count_sends_an_int_period() -> None:
+    """Options saved by earlier versions hold floats; GraphQL's Int rejects 2.0."""
+    session = _PagedSession([{"station": {"id": "1"}, "topSpecies": []}])
+    await BirdWeatherClient(session).get_baseline_count("1", months=2.0)
+    count = session.requests[0]["variables"]["period"]["count"]
+    assert count == 2 and type(count) is int
+
+
 # ---- get_overview ---------------------------------------------------------- #
 
 

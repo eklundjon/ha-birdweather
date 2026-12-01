@@ -243,6 +243,19 @@ async def test_options_flow_saves_values(hass: HomeAssistant) -> None:
     assert entry.options[CONF_RECENT_WINDOW_HOURS] == 6
     assert entry.options[CONF_RARITY_PERIOD_MONTHS] == 3
     assert entry.options[CONF_NEW_SPECIES_WINDOW_DAYS] == 14
+    # NumberSelector hands back floats; every numeric option is stored as an
+    # int, because rarity_period_months feeds a GraphQL Int (which rejects 3.0).
+    for key in (
+        CONF_NOTABLE_RARITY_WEIGHT,
+        CONF_ABSENCE_DAYS,
+        CONF_FEED_MIN_CONFIDENCE,
+        CONF_ALERT_MIN_CONFIDENCE,
+        CONF_RECENT_WINDOW_HOURS,
+        CONF_SCAN_INTERVAL,
+        CONF_RARITY_PERIOD_MONTHS,
+        CONF_NEW_SPECIES_WINDOW_DAYS,
+    ):
+        assert type(entry.options[key]) is int, key
 
 
 async def test_options_flow_prefills_saved_values(hass: HomeAssistant) -> None:
