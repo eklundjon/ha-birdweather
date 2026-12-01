@@ -1,38 +1,33 @@
 name: Tests
 
+# ruff, then pytest against Home Assistant 2025.4 (hacs.json's minimum) and the
+# latest (requirements_ha_latest.txt). Those jobs live in eklundjon/ha-workflows
+# and report as "test / ruff", "test / HA 2025.4 (minimum)" and
+# "test / HA latest". The card JS tests are specific to this repo, so they stay
+# here.
+
 on:
   push:
     branches: [main]
   pull_request:
 
 jobs:
-  lint:
-    name: ruff
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      # Install the exact ruff pinned in requirements_test.txt, rather than
-      # repeating the version here. That file is the single source of truth, so
-      # local and CI cannot drift apart — and a Dependabot bump to it updates CI
-      # in the same PR. (When the version lived in both places, a bump to only
-      # requirements_test.txt passed CI while silently desyncing the two.)
-      - name: Install ruff (version from requirements_test.txt)
-        run: |
-          pin=$(grep -E '^ruff==' requirements_test.txt)
-          if [ -z "$pin" ]; then
-            echo "No pinned 'ruff==' line found in requirements_test.txt" >&2
-            exit 1
-          fi
-          echo "Installing $pin"
-          pip install "$pin"
-      - run: ruff check .
+  test:
+    uses: eklundjon/ha-workflows/.github/workflows/test.yml@v1.1.0
+    with:
+      # Coverage is ~95%; the floor sits a few points below so a trivial
+      # change doesn't trip it. Ratchet it up rather than letting it drift down.
+      coverage: 88
+      min-name: "HA 2025.4 (minimum)"
+      min-python: "3.13"
+      min-phacc: "pytest-homeassistant-custom-component==0.13.236"   # HA 2025.4.4
 
   js:
     name: card JS
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -41,44 +36,3 @@ jobs:
       # Node's built-in test runner; the tests have no dependencies, so there's
       # no package.json or install step.
       - run: node --test "tests/js/*.test.mjs"
-
-  pytest:
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The declared minimum (hacs.json) and the latest. Each PHACC release
-          # pins one exact Home Assistant version, so pinning PHACC pins HA.
-          # The minimum is pinned here and never moves. The latest is pinned in
-          # requirements_ha_latest.txt, which Dependabot keeps current. Each
-          # job's Python must satisfy its PHACC's floor (Home Assistant 2026.5+
-          # needs 3.14).
-          - name: "HA 2025.4 (minimum)"
-            python: "3.13"
-            phacc: "pytest-homeassistant-custom-component==0.13.236"   # HA 2025.4.4
-          - name: "HA latest"
-            python: "3.14"
-            phacc: "-r requirements_ha_latest.txt"
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python }}
-          cache: pip
-
-      - name: Install test dependencies
-        run: |
-          # Pin PHACC (and therefore Home Assistant) first; requirements_test
-          # then adds the integration's runtime deps without upgrading it.
-          pip install ${{ matrix.phacc }}
-          pip install -r requirements_test.txt
-
-      - name: Run tests
-        # Gate on coverage. The floor sits a couple points below the current
-        # ~91%; ratchet it up as coverage grows rather than letting it drift down.
-        run: >-
-          pytest --cov=custom_components.birdweather --cov-report=term-missing
-          --cov-fail-under=88

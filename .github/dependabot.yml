@@ -34,7 +34,7 @@ updates:
   #
   # Dependabot resolves with the Python in .python-version. Without that file it
   # proposed no PHACC releases needing 3.14 (0.13.368 was skipped). Keep the
-  # file at the "HA latest" job's Python in test.yml.
+  # file at the "HA latest" job's Python (`latest-python` in test.yml).
   - package-ecosystem: pip
     directory: "/"
     schedule:
