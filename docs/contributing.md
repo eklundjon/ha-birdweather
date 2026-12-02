@@ -75,35 +75,36 @@ The rules are set in `pyproject.toml`: pyflakes, pycodestyle, isort, bugbear, co
 
 ## What CI checks
 
-`.github/workflows/test.yml` runs on every push to `main` and every pull request. It has three jobs:
+`.github/workflows/test.yml` runs on every push to `main` and every pull request. The ruff and pytest jobs come from the shared [eklundjon/ha-workflows](https://github.com/eklundjon/ha-workflows) test workflow, pinned to a release tag (Dependabot proposes new ones), and `test.yml` passes it this repo's settings. The checks report as `test / <job>`:
 
-- **ruff**: `ruff check .` on Python 3.13 with the pinned ruff.
-- **card JS**: the tests in `tests/js/` on Node 24.
-- **pytest**: runs the tests against two Home Assistant versions, the minimum and the latest, by pinning PHACC:
+- **test / ruff**: `ruff check .` on Python 3.13, with the ruff version pinned in `requirements_test.txt`.
+- **test / HA 2025.4 (minimum)** and **test / HA latest**: the tests against two Home Assistant versions, pinned through PHACC:
 
   | Job | Python | PHACC pinned in | Home Assistant |
   |---|---|---|---|
-  | minimum | 3.13 | `test.yml` (`0.13.236`) | 2025.4.4 |
-  | latest | 3.14 | `requirements_ha_latest.txt` | whatever that pin is (2026.9.4 as of this writing) |
+  | minimum | 3.13 | `test.yml` (`min-phacc`, `0.13.236`) | 2025.4.4 |
+  | latest | 3.14 | `requirements_ha_latest.txt` | whatever that pin is |
 
-  The minimum matches `hacs.json` (2025.4, because of the recorder statistics API the long-term statistics need; see "Minimum HA version" in [architecture.md](architecture.md)). If you raise the minimum, update this job too. It's pinned in `test.yml` so Dependabot can't move it.
+  The minimum matches `hacs.json` (2025.4, because of the recorder statistics API the long-term statistics need; see "Minimum HA version" in [architecture.md](architecture.md)), and the job fails if the two disagree on year and month. If you raise the minimum, change `min-phacc` in `test.yml` and `hacs.json` together. It's pinned in `test.yml` so Dependabot can't move it.
 
-  The latest pin is in its own file so Dependabot keeps it current: each week it opens a PR bumping PHACC, in its own `home-assistant` group, and that PR's CI run is where a new Home Assistant release first meets this code. Dependabot holds back brand-new releases for a few days (a cooldown), so the PR shows up a little after the release. PHACC's own Python floor moves with Home Assistant's. When it rises, raise the latest job's `python` in `test.yml` and the repo's `.python-version` (which Dependabot resolves with) in the same PR.
+  The latest pin is in its own file so Dependabot keeps it current: each week it opens a PR bumping PHACC, in its own `home-assistant` group, and that PR's CI run is where a new Home Assistant release first meets this code. Dependabot holds back brand-new releases for a few days (a cooldown), so the PR shows up a little after the release. PHACC's own Python floor moves with Home Assistant's. When it rises, set `latest-python` in `test.yml` (it defaults to 3.14) and the repo's `.python-version` (which Dependabot resolves with) in the same PR.
 
-A pull request needs the ruff and pytest jobs, plus `hassfest` and HACS validation, to pass before it can merge. Documentation-only changes run everything too.
+- **card JS**: the tests in `tests/js/` on Node 24. This job is specific to this repo, so it's defined in `test.yml` itself.
+
+A pull request needs the ruff and both pytest checks, plus `hassfest` and HACS validation, to pass before it can merge. Documentation-only changes run everything too.
 
 *Note:* the minimum-version pytest job sometimes fails with a "Lingering timer after test" error during teardown. It's an intermittent problem with PHACC at that pin, not with the code under test, and re-running the job clears it.
 
 ### Coverage
 
-The pytest job fails if coverage drops below a minimum:
+The pytest jobs fail if coverage drops below a minimum, set by `coverage` in `test.yml`. Locally:
 
 ```bash
 .venv-test/bin/python -m pytest \
   --cov=custom_components.birdweather --cov-report=term-missing --cov-fail-under=88
 ```
 
-The minimum is a few points under the current coverage (about 94%), so a small change doesn't trip it. Raise it over time instead of letting coverage slide down to meet it.
+The minimum is a few points under the current coverage (about 95%), so a small change doesn't trip it. Raise it over time instead of letting coverage slide down to meet it.
 
 ## The smoke tests
 
@@ -140,12 +141,12 @@ The two cards in `custom_components/birdweather/www/` are generated from the Hai
 The version lives in one place: `custom_components/birdweather/manifest.json`. The release tag is made from it, never the other way around.
 
 1. **Change the version** in `manifest.json` in its own PR, and merge it. Write the release notes in that commit (see below).
-2. **CI creates a draft release** (`.github/workflows/release.yaml`) pointing at the merge commit. There's no tag yet. A version that isn't a plain `X.Y.Z`, such as `1.0.0-rc1`, is drafted as a pre-release, so HACS only offers it to people who've turned on beta versions.
+2. **CI creates a draft release** (`.github/workflows/release.yaml`, which calls the shared release workflow in ha-workflows) pointing at the merge commit. There's no tag yet. A version that isn't a plain `X.Y.Z`, such as `1.0.0rc1`, is drafted as a pre-release, so HACS only offers it to people who've turned on beta versions.
 3. **Check the draft and publish.** Publishing creates the tag. It's the only step that can't be undone, so a person does it.
 
 The draft's title and notes come from the version-bump commit:
 
-- A subject of the form `Release 0.7.0: Bats and polish` titles the draft `v0.7.0 Bats and polish`. Any other subject gets the bare `v0.7.0`.
+- A subject of the form `Release 0.7.0: Bats and polish` titles the draft `Bats and polish`. The title carries no version, because HACS and the update dialog show a release as `<tag> - <title>`. Any other subject leaves the title empty, and GitHub shows the tag.
 - The body, minus trailers like `Co-Authored-By`, goes above GitHub's generated list of merged PRs.
 - Write the message in a file and commit with `git commit -F <file>`. Git's editor mode deletes lines starting with `#`, which would take markdown headings with them.
 
@@ -161,7 +162,4 @@ If you change your mind before step 3, delete the draft and change the version a
 
 It's done this way because HACS gets an integration's version from the tag of the latest release, and installs the code at that tag. The code at the tag has to have the matching version in `manifest.json`, and making the tag from the manifest guarantees it. The old workflow went the other way: publish a release, then update `manifest.json` and move the tag to the new commit. For a while the published tag pointed at the old version, and releases could change after they were published.
 
-Two details in the workflow matter, so please don't "simplify" them:
-
-- The draft is created with `--target "$GITHUB_SHA"`, not `main`. A draft's target is only resolved when it's published, so targeting a branch would let anything merged in the meantime end up in the release.
-- The check for an existing release uses `gh release list`, not `gh release view "$TAG"`. A draft has no tag until it's published, and GitHub only documents the get-release-by-tag API for published releases, but the list includes drafts. That's what makes the job safe to run more than once. It also runs on manifest edits that don't change the version, and GitHub allows several drafts with the same tag name.
+The release workflow itself lives in ha-workflows. Its comments explain two details that look like they could be simplified but can't: the draft is pinned to the commit SHA rather than `main`, and the check for an existing release uses `gh release list` rather than `gh release view`.
