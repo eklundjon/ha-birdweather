@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
+from homeassistant.core import HomeAssistant
 
 # PHACC is auto-discovered as a pytest plugin, but declaring it is the
 # documented pattern and keeps fixture resolution explicit.
@@ -30,4 +31,21 @@ def bypass_frontend_setup():
     with patch(
         "homeassistant.components.frontend.async_setup", return_value=True
     ):
+        yield
+
+
+@pytest.fixture
+def skip_component_setup(hass: HomeAssistant):
+    """Keep config and options flow tests from setting up anything for real.
+
+    A flow sets up the manifest's dependencies first, and a created entry sets
+    up the integration. Those really start `http` (whose auth setup saves the
+    auth store on a 1-second delay), Lovelace and the card resources, none of
+    which the flow tests use. On HA 2025.4 in CI, one of those delayed saves
+    occasionally outlived the test and failed teardown with "Lingering timer".
+    Marking the dependencies loaded and stubbing `async_setup` leaves nothing
+    to save. Opt in with `pytestmark = pytest.mark.usefixtures(...)`.
+    """
+    hass.config.components.update({"frontend", "http", "lovelace"})
+    with patch("custom_components.birdweather.async_setup", return_value=True):
         yield
