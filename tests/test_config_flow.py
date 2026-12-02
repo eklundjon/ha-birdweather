@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -32,6 +33,8 @@ from custom_components.birdweather.const import (
 STATION_ID = "12345"
 _CLIENT = "custom_components.birdweather.config_flow.BirdWeatherClient"
 _PATCH_SETUP_ENTRY = "custom_components.birdweather.async_setup_entry"
+
+pytestmark = pytest.mark.usefixtures("skip_component_setup")
 
 
 def _fake_client(**methods) -> object:
