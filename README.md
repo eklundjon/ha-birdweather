@@ -130,6 +130,27 @@ After setup, open the integration's **Configure** dialog for the notability bala
 
 See [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/troubleshooting.md) for setup errors, sensors that are empty or `unknown`, cards that don't load or look out of date, oddly cropped photos, and how to download diagnostics for a bug report.
 
+## Known limitations
+
+- **Polling, not push.** The integration asks BirdWeather for new detections every 10 minutes by default (5 to 60 in the options), so a detection can take that long to show up.
+- **Public stations only.** The integration reads BirdWeather's public API without logging in, so it can't see a private station, even your own.
+- **Very busy stations.** Each poll fetches the 300 most recent detections. On a very busy station those can cover less than 24 hours, so the 24-hour species lists and new-species tracking can miss earlier detections. The 24-hour total comes from BirdWeather's own count, so it isn't affected.
+- **Silent calls.** If the station has audio sharing turned off, its recordings are silent, and the play button plays nothing.
+- **Tight photo crops.** BirdWeather's square crops can cut off part of the bird. See [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/troubleshooting.md).
+
+## Removing the integration
+
+1. Go to **Settings → Devices & services → BirdWeather** and delete each station's entry (**⋮ → Delete**).
+2. Remove the integration's files: open BirdWeather in the Marketplace (or HACS), remove it, and restart Home Assistant.
+
+Deleting a station removes its device and sensors and its saved state (`config/.storage/birdweather.<id>.*`). Deleting the last station also removes the cards' dashboard resources. The integration keeps nothing else on disk.
+
+What stays:
+
+- The long-term statistics (`birdweather:station_<id>_daily_detections` and `_daily_species`) stay in the recorder database. The integration doesn't delete them.
+- Dashboard cards that use `custom:birdweather-bird-card` or `custom:birdweather-bird-list-card` show an error until you take them off the dashboard.
+- Blueprints you imported, and automations made from them.
+
 ## Attribution & data licensing
 
 **BirdWeather data and photos.** Detections, species counts and bird photos (served from BirdWeather's media CDN) come from the BirdWeather public API, which is powered by [BirdNET](https://birdnet.cornell.edu/). If you use the data for research, please cite BirdNET:

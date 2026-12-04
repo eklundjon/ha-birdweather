@@ -81,3 +81,17 @@ The IDs in these docs are for a station named "Backyard". If your station has a 
 ## Filing a bug report
 
 Open the BirdWeather device page and choose **⋮ → Download diagnostics**. The download is a snapshot of the integration's state, including the latest poll's data and a short coordinator summary. The station ID and name are removed, so it's safe to attach.
+
+**Debug logs.** The quickest way to get them is **Settings → Devices & services → BirdWeather → ⋮ → Enable debug logging**. Reproduce the problem, then choose **Disable debug logging**, and Home Assistant downloads the log.
+
+To keep debug logging on across restarts (e.g. for a problem during startup), add this to `configuration.yaml` and restart:
+
+```yaml
+logger:
+  logs:
+    custom_components.birdweather: debug
+```
+
+Remove it again afterwards, since debug logging is chatty.
+
+Then [open an issue](https://github.com/eklundjon/ha-birdweather/issues/new/choose) and attach both. The bug report form asks for your Home Assistant and integration versions too.
