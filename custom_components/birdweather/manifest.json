@@ -4,10 +4,16 @@
   "after_dependencies": [
     "recorder"
   ],
+  "categories": [
+    "sensors"
+  ],
   "codeowners": [
     "@eklundjon"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "dependencies": [
     "frontend",
     "http",
