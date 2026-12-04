@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import translation
 
 # PHACC is auto-discovered as a pytest plugin, but declaring it is the
 # documented pattern and keeps fixture resolution explicit.
@@ -49,3 +50,16 @@ def skip_component_setup(hass: HomeAssistant):
     hass.config.components.update({"frontend", "http", "lovelace"})
     with patch("custom_components.birdweather.async_setup", return_value=True):
         yield
+
+
+@pytest.fixture
+async def exception_translations(hass: HomeAssistant) -> None:
+    """Load the integration's translations, so a translated exception renders
+    its message rather than its key.
+
+    Home Assistant loads them and marks the integration loaded when it sets it
+    up; tests that call the coordinator directly skip both steps. The lookup
+    only searches loaded integrations, so mark it loaded too.
+    """
+    await translation.async_load_integrations(hass, {"birdweather"})
+    hass.config.components.add("birdweather")

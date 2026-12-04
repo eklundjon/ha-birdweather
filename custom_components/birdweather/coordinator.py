@@ -84,11 +84,22 @@ _UPDATE_FAILED_TAKES_RETRY_AFTER = (
 )
 
 
-def _update_failed(message: str, retry_after: float | None) -> UpdateFailed:
-    """UpdateFailed carrying retry_after where this Home Assistant supports it."""
+def _update_failed(
+    translation_key: str,
+    retry_after: float | None = None,
+    **placeholders: str,
+) -> UpdateFailed:
+    """A translated UpdateFailed, carrying retry_after where this Home Assistant
+    supports it. The message comes from strings.json's `exceptions`.
+    """
+    kwargs: dict[str, Any] = {
+        "translation_domain": DOMAIN,
+        "translation_key": translation_key,
+        "translation_placeholders": placeholders or None,
+    }
     if retry_after is not None and _UPDATE_FAILED_TAKES_RETRY_AFTER:
-        return UpdateFailed(message, retry_after=retry_after)
-    return UpdateFailed(message)
+        kwargs["retry_after"] = retry_after
+    return UpdateFailed(**kwargs)
 
 
 def async_get_entry_device(
@@ -361,10 +372,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.warning("Could not fetch rarity baseline: %s", err)
 
         if not self._baseline_available:
-            raise UpdateFailed(
-                "Rarity baseline not yet available: topSpecies fetch failed on "
-                "first poll and there is no cached baseline"
-            )
+            raise _update_failed("no_baseline")
 
         # Refresh the diel activity histogram once per calendar day (best-effort;
         # a blip leaves the prior curve in place rather than failing the poll).
@@ -385,7 +393,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         except (aiohttp.ClientError, BirdWeatherError) as err:
             raise _update_failed(
-                f"Error communicating with BirdWeather API: {err}", self._compute_retry_after(err)
+                "cannot_connect", self._compute_retry_after(err), error=str(err)
             ) from err
 
         # Bats come from their own feed, so they can't crowd birds out of the

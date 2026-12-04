@@ -191,6 +191,7 @@ async def test_empty_baseline_does_not_hide_incoming_detections() -> None:
     assert data["yearly_top_species"] == []
 
 
+@pytest.mark.usefixtures("exception_translations")
 async def test_failed_initial_baseline_retries_and_recovers() -> None:
     client = make_client(baseline=[], detections={"detections": []})
     client.get_baseline_count.side_effect = BirdWeatherError("unavailable")
@@ -221,15 +222,19 @@ async def test_failed_baseline_refresh_preserves_cached_data(baseline) -> None:
     assert coord.baseline_fetched_date == yesterday
 
 
+@pytest.mark.usefixtures("exception_translations")
 async def test_empty_baseline_does_not_mask_detection_feed_failure() -> None:
     client = make_client(baseline=[])
     client.get_raw_detections.side_effect = BirdWeatherError("unavailable")
     coord = make_coordinator(client=client)
 
-    with pytest.raises(UpdateFailed, match="Error communicating with BirdWeather API"):
+    with pytest.raises(
+        UpdateFailed, match="^Error communicating with BirdWeather API: unavailable$"
+    ):
         await coord._async_update_data()
 
 
+@pytest.mark.usefixtures("exception_translations")
 @pytest.mark.parametrize("cached_baseline", [[], None, {"invalid": "cache"}])
 async def test_empty_baseline_cache_survives_restart_during_outage(hass, cached_baseline) -> None:
     client = make_client()
