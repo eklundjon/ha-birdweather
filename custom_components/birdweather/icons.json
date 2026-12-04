@@ -1,0 +1,72 @@
+{
+  "entity": {
+    "sensor": {
+      "activity_level": {
+        "default": "mdi:speedometer"
+      },
+      "bat_count_today": {
+        "default": "mdi:bat"
+      },
+      "bats_today": {
+        "default": "mdi:bat"
+      },
+      "daily_count": {
+        "default": "mdi:counter"
+      },
+      "daily_top_species": {
+        "default": "mdi:chart-bar"
+      },
+      "env_light": {
+        "default": "mdi:white-balance-sunny"
+      },
+      "history_start": {
+        "default": "mdi:clock-start"
+      },
+      "last_bat_detection": {
+        "default": "mdi:bat"
+      },
+      "last_bird_detection": {
+        "default": "mdi:bird"
+      },
+      "last_detection": {
+        "default": "mdi:bird"
+      },
+      "lifetime_species": {
+        "default": "mdi:binoculars"
+      },
+      "new_species": {
+        "default": "mdi:new-box"
+      },
+      "new_species_window": {
+        "default": "mdi:new-box"
+      },
+      "notable_species": {
+        "default": "mdi:bird-off"
+      },
+      "peak_activity_hour": {
+        "default": "mdi:clock-time-four-outline"
+      },
+      "rarest_species": {
+        "default": "mdi:chart-bar"
+      },
+      "recent_detections": {
+        "default": "mdi:chart-bar"
+      },
+      "species_diversity": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "sys_power_source": {
+        "default": "mdi:power-plug"
+      },
+      "sys_sd_free": {
+        "default": "mdi:micro-sd"
+      },
+      "watched_species": {
+        "default": "mdi:star"
+      },
+      "yearly_top_species": {
+        "default": "mdi:chart-bar"
+      }
+    }
+  }
+}

@@ -132,5 +132,9 @@
     "binary_sensor": {
       "extended_silence": { "name": "Extended silence (24 h)" }
     }
+  },
+  "exceptions": {
+    "cannot_connect": { "message": "Error communicating with BirdWeather API: {error}" },
+    "no_baseline": { "message": "Rarity baseline not yet available: the station's top-species fetch failed on the first poll and there is no saved baseline. Setup retries on its own" }
   }
 }

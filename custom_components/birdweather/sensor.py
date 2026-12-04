@@ -149,7 +149,6 @@ HARDWARE_SENSORS: tuple[BirdWeatherSensorDescription, ...] = (
         key="light_level",
         translation_key="env_light",
         suite="light",
-        icon="mdi:white-balance-sunny",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda s: s.get("clear"),
     ),
@@ -168,7 +167,6 @@ HARDWARE_SENSORS: tuple[BirdWeatherSensorDescription, ...] = (
         key="power_source",
         translation_key="sys_power_source",
         suite="system",
-        icon="mdi:power-plug",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda s: s.get("powerSource"),
     ),
@@ -187,7 +185,6 @@ HARDWARE_SENSORS: tuple[BirdWeatherSensorDescription, ...] = (
         key="sd_free",
         translation_key="sys_sd_free",
         suite="system",
-        icon="mdi:micro-sd",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
@@ -263,7 +260,6 @@ class BirdWeatherRecentDetectionsSensor(_BirdWeatherSensor):
     """Number of species detected in the past hour."""
 
     _attr_translation_key = "recent_detections"
-    _attr_icon = "mdi:chart-bar"
     _attr_native_unit_of_measurement = "species"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -284,7 +280,6 @@ class BirdWeatherLastDetectionSensor(_BirdWeatherSensor):
     """Name of the most recently detected species."""
 
     _attr_translation_key = "last_detection"
-    _attr_icon = "mdi:bird"
 
     def __init__(self, coordinator: BirdWeatherCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
@@ -332,7 +327,6 @@ class BirdWeatherLastBatDetectionSensor(BirdWeatherLastBirdDetectionSensor):
     """The most recent bat (bat support only)."""
 
     _attr_translation_key = "last_bat_detection"
-    _attr_icon = "mdi:bat"
 
     def __init__(self, coordinator: BirdWeatherCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
@@ -348,7 +342,6 @@ class BirdWeatherBatCountSensor(_BirdWeatherSensor):
     (24 h)" (bat support only)."""
 
     _attr_translation_key = "bat_count_today"
-    _attr_icon = "mdi:bat"
     _attr_native_unit_of_measurement = "detections"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -367,7 +360,6 @@ class BirdWeatherBatsTodaySensor(_BirdWeatherSensor):
     (bat support only)."""
 
     _attr_translation_key = "bats_today"
-    _attr_icon = "mdi:bat"
     _attr_native_unit_of_measurement = "species"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -392,7 +384,6 @@ class BirdWeatherDailyCountSensor(_BirdWeatherSensor):
     """
 
     _attr_translation_key = "daily_count"
-    _attr_icon = "mdi:counter"
     _attr_native_unit_of_measurement = "detections"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -409,7 +400,6 @@ class BirdWeatherDailyTopSpeciesSensor(_BirdWeatherSensor):
     """Top species by detection count over the trailing 24 hours."""
 
     _attr_translation_key = "daily_top_species"
-    _attr_icon = "mdi:chart-bar"
     _attr_native_unit_of_measurement = "species"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -430,7 +420,6 @@ class BirdWeatherNotableSpeciesSensor(_BirdWeatherSensor):
     """Most unusual species detected recently (rarity vs the station baseline)."""
 
     _attr_translation_key = "notable_species"
-    _attr_icon = "mdi:bird-off"
 
     def __init__(self, coordinator: BirdWeatherCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
@@ -463,7 +452,6 @@ class BirdWeatherNewSpeciesSensor(_BirdWeatherSensor):
     """Species never previously detected at this station (sticky lifetime log)."""
 
     _attr_translation_key = "new_species"
-    _attr_icon = "mdi:new-box"
 
     def __init__(self, coordinator: BirdWeatherCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
@@ -498,7 +486,6 @@ class BirdWeatherYearlyTopSpeciesSensor(_BirdWeatherSensor):
     """Top species by detection count over the station's baseline period."""
 
     _attr_translation_key = "yearly_top_species"
-    _attr_icon = "mdi:chart-bar"
     _attr_native_unit_of_measurement = "species"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -519,7 +506,6 @@ class BirdWeatherRarestSpeciesSensor(_BirdWeatherSensor):
     """Rarest species over the rolling 7-day window (highest rarity score)."""
 
     _attr_translation_key = "rarest_species"
-    _attr_icon = "mdi:chart-bar"
     _attr_native_unit_of_measurement = "species"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -540,7 +526,6 @@ class BirdWeatherLifetimeSpeciesSensor(_BirdWeatherSensor):
     """Count of distinct species ever detected at this station."""
 
     _attr_translation_key = "lifetime_species"
-    _attr_icon = "mdi:binoculars"
     _attr_native_unit_of_measurement = "species"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -563,7 +548,6 @@ class BirdWeatherSpeciesDiversitySensor(_BirdWeatherSensor):
     """
 
     _attr_translation_key = "species_diversity"
-    _attr_icon = "mdi:chart-bell-curve"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 2
 
@@ -609,7 +593,6 @@ class BirdWeatherActivitySensor(_BirdWeatherSensor):
     """
 
     _attr_translation_key = "activity_level"
-    _attr_icon = "mdi:speedometer"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 2
 
@@ -644,7 +627,6 @@ class BirdWeatherNewSpeciesWindowSensor(_BirdWeatherSensor):
     """
 
     _attr_translation_key = "new_species_window"
-    _attr_icon = "mdi:new-box"
     _attr_native_unit_of_measurement = "species"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -665,7 +647,6 @@ class BirdWeatherHistoryDepthSensor(_BirdWeatherSensor):
     """
 
     _attr_translation_key = "history_start"
-    _attr_icon = "mdi:clock-start"
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
@@ -695,7 +676,6 @@ class BirdWeatherWatchedSpeciesSensor(_BirdWeatherSensor):
     """
 
     _attr_translation_key = "watched_species"
-    _attr_icon = "mdi:star"
     _attr_native_unit_of_measurement = "species"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -721,7 +701,6 @@ class BirdWeatherPeakActivityHourSensor(_BirdWeatherSensor):
     """
 
     _attr_translation_key = "peak_activity_hour"
-    _attr_icon = "mdi:clock-time-four-outline"
     _unrecorded_attributes = frozenset({"hourly_activity"})
 
     def __init__(self, coordinator: BirdWeatherCoordinator, station_id: str) -> None:
