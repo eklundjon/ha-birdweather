@@ -1,0 +1,34 @@
+name: Station type report
+description: Your station type works differently from what the docs describe, or reports hardware the integration doesn't show.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The integration reads any public BirdWeather station, but only a PUC gets the hardware sensors (temperature, air quality, battery, Wi-Fi and so on). A report with a diagnostics file is how another station type, or a missing reading, gets supported.
+  - type: input
+    id: station_type
+    attributes:
+      label: Station type
+      description: e.g. PUC, PUC bat edition, BirdNET-Pi, BirdNET-Go, the BirdWeather app, or another device. Include the hardware or software version if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: what_differs
+    attributes:
+      label: What works and what doesn't
+      description: e.g. sensors that are missing or show the wrong value, or detections that don't arrive.
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: On the BirdWeather device page, choose ⋮ → Download diagnostics, and drag the file here. The station ID and name are removed.
+    validations:
+      required: true

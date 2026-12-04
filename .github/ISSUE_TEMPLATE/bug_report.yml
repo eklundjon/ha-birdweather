@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in the BirdWeather integration or its cards doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, check [troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/troubleshooting.md): it covers most setup and card problems.
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About.
+      placeholder: "2026.12.0"
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+      description: Settings → Devices & services → BirdWeather.
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: station
+    attributes:
+      label: Station type
+      options:
+        - BirdWeather PUC
+        - BirdWeather PUC, bat edition
+        - BirdNET-Pi
+        - BirdNET-Go
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: Steps, the card YAML, or the automation, whatever applies.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        On the BirdWeather device page, choose ⋮ → Download diagnostics, and drag the
+        file here. The station ID and name is removed, so it's safe to attach.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug logs
+      description: >
+        Settings → Devices & services → BirdWeather → ⋮ → Enable debug logging, reproduce
+        the problem, then Disable debug logging to download the log. Paste the
+        relevant part, or drag the file here.
