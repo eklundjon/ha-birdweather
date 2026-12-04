@@ -1,8 +1,10 @@
 # BirdWeather for Home Assistant
 
+<!-- ha-marketplace:exclude-start -->
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![HA Version](https://img.shields.io/badge/Home%20Assistant-2025.4+-blue.svg?logo=homeassistant)](https://www.home-assistant.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+<!-- ha-marketplace:exclude-end -->
 
 This is a Home Assistant integration for [BirdWeather](https://www.birdweather.com/) stations: PUCs, BirdNET-Pis, and any other registered station. It shows what the station has been hearing, keeps daily and rolling species counts, tracks activity and diversity, points out unusual visitors, and comes with two dashboard cards that show bird photos.
 
@@ -33,10 +35,12 @@ This is a Home Assistant integration for [BirdWeather](https://www.birdweather.c
 - **Automations.** Device triggers for new species, unusual visitors and species you're watching for, plus blueprints for photo notifications and for playing a call on a speaker.
 - **Watched species.** Pick (or type) species you want to hear about. A device trigger fires when one is heard, and a **Watched species** sensor lists the ones your station has recorded, which you can put in the list card for a "birds of interest" view.
 - **Confidence controls.** Two optional thresholds: one hides low-confidence "maybe" detections from the feed, and one only fires alerts for confident detections. They're independent, so you can still see the maybes but only get notified about sure things. The cards show a low, medium or high confidence label.
-- **Bats.** On a bat-edition PUC, turn on bat support for bat sensors (the last bat, and bats in the last 24 hours), a bat list card that shows each bat's reported behavior, and a "bat activity" trigger. Bird counts never include bats ([details](docs/bats.md)).
+- **Bats.** On a bat-edition PUC, turn on bat support for bat sensors (the last bat, and bats in the last 24 hours), a bat list card that shows each bat's reported behavior, and a "bat activity" trigger. Bird counts never include bats ([details](https://github.com/eklundjon/ha-birdweather/blob/main/docs/bats.md)).
 - **PUC hardware sensors.** On a BirdWeather PUC, onboard environment readings (temperature, humidity, air pressure, sound level, air quality and light) and device-health diagnostics (battery voltage, power source, Wi-Fi signal and free SD card space). They're created automatically, and only for the hardware your station reports, so a BirdNET-Pi gets none.
 
 ## Quick start
+
+<!-- ha-marketplace:exclude-start -->
 
 ### Install
 
@@ -57,12 +61,14 @@ Search HACS for **BirdWeather**, open it, click **Download**, and restart Home A
 1. Copy the `custom_components/birdweather` folder into your Home Assistant `config/custom_components/` folder.
 2. Restart Home Assistant.
 
+<!-- ha-marketplace:exclude-end -->
+
 ### Add the integration
 
 1. Go to **Settings → Devices & Services → Add Integration**.
 2. Search for **BirdWeather**.
 3. Pick a nearby public station from the list, type a name to search for one, or paste a station ID.
-4. Choose whether to turn on **Bat support**. It's already ticked for a bat-edition PUC (see [docs/bats.md](docs/bats.md)). You can change it later with **Reconfigure**.
+4. Choose whether to turn on **Bat support**. It's already ticked for a bat-edition PUC (see [docs/bats.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/bats.md)). You can change it later with **Reconfigure**.
 
 To find your station ID, open your station on [app.birdweather.com](https://app.birdweather.com). The ID is the number at the end of the URL (`.../stations/<id>`). The station has to be public for the integration to read it.
 
@@ -100,29 +106,29 @@ entities:
 
 ### Automations
 
-The automation editor offers device triggers (**When → Device**) for new species, unusual visitors and watched species, and there are four blueprints for photo notifications and for playing a call on a speaker, each with a one-click import badge. See [docs/automations.md](docs/automations.md).
+The automation editor offers device triggers (**When → Device**) for new species, unusual visitors and watched species, and there are four blueprints for photo notifications and for playing a call on a speaker, each with a one-click import badge. See [docs/automations.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/automations.md).
 
 ## Options
 
-After setup, open the integration's **Configure** dialog for the notability balance, the unusual-visitor threshold, the two confidence filters, audio, watched species, and (under **Advanced**) the time windows and poll interval. Every option, with its default and range, is in [docs/advanced.md](docs/advanced.md).
+After setup, open the integration's **Configure** dialog for the notability balance, the unusual-visitor threshold, the two confidence filters, audio, watched species, and (under **Advanced**) the time windows and poll interval. Every option, with its default and range, is in [docs/advanced.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/advanced.md).
 
 ## Documentation
 
 | Topic | Doc |
 |---|---|
-| Every sensor, the `detections` attribute, how rarity is scored, what's saved between restarts | [docs/sensors.md](docs/sensors.md) |
-| The two cards, YAML examples, tap actions, a sample dashboard | [docs/cards.md](docs/cards.md) |
-| Device triggers, the `birdweather_event` event, notification blueprints | [docs/automations.md](docs/automations.md) |
-| Bat support: what it adds, and how bats are kept out of bird counts | [docs/bats.md](docs/bats.md) |
-| Every option and its default, polling on your own schedule, changing the station or bat support | [docs/advanced.md](docs/advanced.md) |
-| Setup errors, the first poll after install, sensors that go offline, cards not updating, diagnostics | [docs/troubleshooting.md](docs/troubleshooting.md) |
-| Which BirdWeather queries the integration makes, how often, and what happens when they fail | [docs/api.md](docs/api.md) |
-| How the code is organized | [docs/architecture.md](docs/architecture.md) |
-| Development setup, tests, CI, the refactor smoke test | [docs/contributing.md](docs/contributing.md) |
+| Every sensor, the `detections` attribute, how rarity is scored, what's saved between restarts | [docs/sensors.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/sensors.md) |
+| The two cards, YAML examples, tap actions, a sample dashboard | [docs/cards.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/cards.md) |
+| Device triggers, the `birdweather_event` event, notification blueprints | [docs/automations.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/automations.md) |
+| Bat support: what it adds, and how bats are kept out of bird counts | [docs/bats.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/bats.md) |
+| Every option and its default, polling on your own schedule, changing the station or bat support | [docs/advanced.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/advanced.md) |
+| Setup errors, the first poll after install, sensors that go offline, cards not updating, diagnostics | [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/troubleshooting.md) |
+| Which BirdWeather queries the integration makes, how often, and what happens when they fail | [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md) |
+| How the code is organized | [docs/architecture.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/architecture.md) |
+| Development setup, tests, CI, the refactor smoke test | [docs/contributing.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/contributing.md) |
 
 ## Troubleshooting
 
-See [docs/troubleshooting.md](docs/troubleshooting.md) for setup errors, sensors that are empty or `unknown`, cards that don't load or look out of date, oddly cropped photos, and how to download diagnostics for a bug report.
+See [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/troubleshooting.md) for setup errors, sensors that are empty or `unknown`, cards that don't load or look out of date, oddly cropped photos, and how to download diagnostics for a bug report.
 
 ## Attribution & data licensing
 
@@ -135,4 +141,4 @@ The bird photos are served by BirdWeather and may be licensed individually by th
 
 ## License
 
-The code is released under the MIT License (see [LICENSE](LICENSE)). The bird data and photos it displays (from BirdWeather, BirdNET and photo contributors) are covered by their own terms, not by the MIT license.
+The code is released under the MIT License (see [LICENSE](https://github.com/eklundjon/ha-birdweather/blob/main/LICENSE)). The bird data and photos it displays (from BirdWeather, BirdNET and photo contributors) are covered by their own terms, not by the MIT license.
