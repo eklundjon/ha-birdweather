@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.birdweather.const import (
     CONF_ALERT_MIN_CONFIDENCE,
@@ -20,6 +19,7 @@ from custom_components.birdweather.const import (
 )
 
 from .coordinator_helpers import ENTRY_ID, make_client, make_coordinator
+from .ha_compat import MockConfigEntry
 
 STATION = "12345"
 # One reference time for every timestamp, so the quiet-gap arithmetic is exact.

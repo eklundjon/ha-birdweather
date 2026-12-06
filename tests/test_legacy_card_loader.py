@@ -17,6 +17,8 @@ from custom_components.birdweather.legacy_card_loader import (
     async_remove_legacy_card_loader,
 )
 
+from .ha_compat import LOVELACE_YAML_RESOURCES
+
 OTHER = {"res_type": "module", "url": "/hacsfiles/other-card/other-card.js"}
 
 
@@ -71,7 +73,12 @@ async def test_yaml_mode_leaves_resources_and_removes_file(hass: HomeAssistant) 
     assert await async_setup_component(
         hass,
         "lovelace",
-        {"lovelace": {"mode": "yaml", "resources": [{"url": old, "type": "module"}]}},
+        {
+            "lovelace": {
+                **LOVELACE_YAML_RESOURCES,
+                "resources": [{"url": old, "type": "module"}],
+            }
+        },
     )
     await hass.async_add_executor_job(_leave_old_loader, hass)
 

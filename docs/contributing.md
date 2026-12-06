@@ -6,17 +6,25 @@ If you haven't read [architecture.md](architecture.md) yet, start there. It expl
 
 ## Setup
 
-The integration has no runtime dependencies of its own; it uses the `aiohttp` that comes with Home Assistant. The tests also need Home Assistant, which comes from [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component) (PHACC). Each PHACC release is tied to one Home Assistant version.
+The integration has no runtime dependencies of its own; it uses the `aiohttp` that comes with Home Assistant. The tests also need Home Assistant, which comes from a test package that pins one Home Assistant release:
 
-With [`uv`](https://github.com/astral-sh/uv):
+- [pytest-homeassistant](https://pypi.org/project/pytest-homeassistant/), published from Home Assistant core, for 2026.12 and later. Its version number is the Home Assistant version it pins.
+- [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component) (PHACC) for older releases. It stopped at Home Assistant 2026.10 and is no longer maintained, but the tests still use it for the 2025.4 minimum.
+
+`requirements_test.txt` lists neither, because either one would break a CI job: PHACC installed on top of pytest-homeassistant quietly downgrades Home Assistant, and pytest-homeassistant won't install on the minimum job's Python 3.13 (it needs 3.14.2 or later). Install one first, then `requirements_test.txt`. Don't put both in the same venv. The tests import from whichever is there (`tests/ha_compat.py`).
+
+With [`uv`](https://github.com/astral-sh/uv), for the same Home Assistant as CI's "HA latest" job:
 
 ```bash
 uv venv --python 3.14 .venv-test
-uv pip install --python .venv-test/bin/python -r requirements_test.txt
+uv pip install --python .venv-test/bin/python \
+  -r requirements_ha_latest.txt -r requirements_test.txt
 .venv-test/bin/python -m pytest
 ```
 
-`requirements_test.txt` doesn't pin PHACC, so a local install gets the newest Home Assistant, which needs Python 3.14 (Home Assistant 2026.5 and later do). CI also tests against the oldest supported version, so something that passes locally can still fail there. To run that version yourself, build a second venv the way CI does:
+A `.venv-test` built before the switch to pytest-homeassistant has PHACC in it. Delete it and build it again.
+
+CI also tests against the oldest supported version, so something that passes locally can still fail there. To run that version yourself, build a second venv the way CI does:
 
 ```bash
 uv venv --python 3.13 .venv-min
@@ -59,7 +67,8 @@ node --test "tests/js/*.test.mjs"
 The coordinator's `__init__` sets up an aiohttp session, the GraphQL client, seven `Store` objects and the `DataUpdateCoordinator` base. Most tests don't need all of that, so two helpers keep them light:
 
 - **`tests/coordinator_helpers.py`**: `make_coordinator(hass=None, ...)` builds a `BirdWeatherCoordinator` with `__new__` (skipping `__init__`) and sets only what the code under test uses, with fakes that always behave the same (`FakeStore`) and a stubbed client. `make_client(...)` returns an `AsyncMock` client with canned answers for each poll query (baseline, detections, overview, time of day, sensors), so a whole `_async_update_data` runs without the network.
-- **`tests/conftest.py`**: turns on `enable_custom_integrations` for every test so HA will load the integration, and has a `bypass_frontend_setup` fixture that stubs out `frontend`. The integration depends on `frontend` to register its cards, but the real frontend needs the large `home-assistant-frontend` package, which PHACC doesn't include, and the tests don't touch the UI anyway.
+- **`tests/conftest.py`**: turns on `enable_custom_integrations` for every test so HA will load the integration (pytest-homeassistant does that anyway, PHACC doesn't), and has a `bypass_frontend_setup` fixture that stubs out `frontend`. The integration depends on `frontend` to register its cards, but the real frontend needs the large `home-assistant-frontend` package, which neither test package includes, and the tests don't touch the UI anyway.
+- **`tests/ha_compat.py`**: what differs between the two test packages and the Home Assistant versions they pin. Tests import `MockConfigEntry` from here, not from either package, and the Lovelace tests get their YAML-resources config here (`mode: yaml` before 2026.12, `resource_mode: yaml` from then on).
 
 The HTTP side is tested directly against `BirdWeatherClient`, in `test_client.py` and `test_client_fetch.py`, with a small fake session that returns canned GraphQL answers, rather than by mocking aiohttp deep inside the coordinator.
 
@@ -78,16 +87,18 @@ The rules are set in `pyproject.toml`: pyflakes, pycodestyle, isort, bugbear, co
 `.github/workflows/test.yml` runs on every push to `main` and every pull request. The ruff and pytest jobs come from the shared [eklundjon/ha-workflows](https://github.com/eklundjon/ha-workflows) test workflow, pinned to a release tag (Dependabot proposes new ones), and `test.yml` passes it this repo's settings. The checks report as `test / <job>`:
 
 - **test / ruff**: `ruff check .` on Python 3.13, with the ruff version pinned in `requirements_test.txt`.
-- **test / HA 2025.4 (minimum)** and **test / HA latest**: the tests against two Home Assistant versions, pinned through PHACC:
+- **test / HA 2025.4 (minimum)** and **test / HA latest**: the tests against two Home Assistant versions, each pinned through its test package:
 
-  | Job | Python | PHACC pinned in | Home Assistant |
+  | Job | Python | Test package, pinned in | Home Assistant |
   |---|---|---|---|
-  | minimum | 3.13 | `test.yml` (`min-phacc`, `0.13.236`) | 2025.4.4 |
-  | latest | 3.14 | `requirements_ha_latest.txt` | whatever that pin is |
+  | minimum | 3.13 | PHACC, `test.yml` (`min-phacc`, `0.13.236`) | 2025.4.4 |
+  | latest | 3.14 | pytest-homeassistant, `requirements_ha_latest.txt` | the same as that pin |
 
   The minimum matches `hacs.json` (2025.4, because of the recorder statistics API the long-term statistics need; see "Minimum HA version" in [architecture.md](architecture.md)), and the job fails if the two disagree on year and month. If you raise the minimum, change `min-phacc` in `test.yml` and `hacs.json` together. It's pinned in `test.yml` so Dependabot can't move it.
 
-  The latest pin is in its own file so Dependabot keeps it current: each week it opens a PR bumping PHACC, in its own `home-assistant` group, and that PR's CI run is where a new Home Assistant release first meets this code. Dependabot holds back brand-new releases for a few days (a cooldown), so the PR shows up a little after the release. PHACC's own Python floor moves with Home Assistant's. When it rises, set `latest-python` in `test.yml` (it defaults to 3.14) and the repo's `.python-version` (which Dependabot resolves with) in the same PR.
+  The latest pin is in its own file so Dependabot keeps it current: each week it opens a PR bumping pytest-homeassistant, in its own `home-assistant` group, and that PR's CI run is where a new Home Assistant release first meets this code. Dependabot holds back brand-new releases for a few days (a cooldown), so the PR shows up a little after the release. The package's Python floor moves with Home Assistant's. When it rises, set `latest-python` in `test.yml` (it defaults to 3.14) and the repo's `.python-version` (which Dependabot resolves with) in the same PR.
+
+  The latest job ran PHACC until it stopped being updated, and from then until the switch it quietly kept testing Home Assistant 2026.10. Nothing failed, so it went unnoticed for a month. After a change to either requirements file, check that the latest job's install step ends with the Home Assistant version you expect.
 
 - **card JS**: the tests in `tests/js/` on Node 24. This job is specific to this repo, so it's defined in `test.yml` itself.
 

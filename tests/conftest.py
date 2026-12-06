@@ -8,14 +8,16 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import translation
 
-# PHACC is auto-discovered as a pytest plugin, but declaring it is the
-# documented pattern and keeps fixture resolution explicit.
-pytest_plugins = "pytest_homeassistant_custom_component"
+# The HA test package (pytest-homeassistant, or PHACC in the minimum job)
+# registers itself as a pytest plugin, so there's no `pytest_plugins` line.
 
 
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
-    """Allow Home Assistant to load the birdweather custom integration in tests."""
+    """Allow Home Assistant to load the birdweather custom integration in tests.
+
+    pytest-homeassistant's `hass` already does this; PHACC's doesn't.
+    """
     yield
 
 
@@ -26,7 +28,7 @@ def bypass_frontend_setup():
     The integration declares `frontend` (it registers Lovelace card JS), and
     Home Assistant sets that dependency up when the integration loads. Real
     frontend setup needs the heavyweight `home-assistant-frontend` wheel, which
-    PHACC doesn't install; the tests here don't exercise the UI, so stub it so
+    the HA test package doesn't install; the tests here don't exercise the UI, so stub it so
     the dependency resolves.
     """
     with patch(

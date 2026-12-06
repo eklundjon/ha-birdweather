@@ -60,9 +60,9 @@ A refresh is still needed after a restart in these cases:
 
 - **A browser that has never shown the cards**, or whose cache was cleared.
 - **The first restart after upgrading this integration.** The page loads the previous version's cards from the cache, and a refresh gets the new ones.
-- **YAML-mode dashboards.** An integration can't change their resources, so the cards only arrive with `index.html`. For a kiosk on a YAML dashboard, have the kiosk app reload the page periodically.
+- **Dashboard resources kept in YAML**, i.e. `resource_mode: yaml` under `lovelace:` in `configuration.yaml` (`mode: yaml` before Home Assistant 2026.12). An integration can't change those resources, so the cards only arrive with `index.html`. For a kiosk on such a setup, have the kiosk app reload the page periodically.
 
-Versions 0.6.0 and 0.7.0 used a loader they copied to `config/www/birdweather-card-loader.js` and added to your dashboard resources. An integration shouldn't write into `config/www` (the copy outlives an uninstall, and everything there is served without authentication), so newer versions delete that file and its resource on startup. If your dashboards are in YAML mode and you listed `/local/birdweather-card-loader.js` under `resources`, remove that entry.
+Versions 0.6.0 and 0.7.0 used a loader they copied to `config/www/birdweather-card-loader.js` and added to your dashboard resources. An integration shouldn't write into `config/www` (the copy outlives an uninstall, and everything there is served without authentication), so newer versions delete that file and its resource on startup. If your resources are kept in YAML and you listed `/local/birdweather-card-loader.js` under `resources`, remove that entry.
 
 If the error is still there after a refresh, see [The cards don't appear in the dashboard editor](#the-cards-dont-appear-in-the-dashboard-editor).
 

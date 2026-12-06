@@ -16,7 +16,6 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 import custom_components.birdweather as integration
 from custom_components.birdweather import sensor as sensor_platform
@@ -32,6 +31,7 @@ from custom_components.birdweather.coordinator import (
 )
 
 from .coordinator_helpers import make_client
+from .ha_compat import MockConfigEntry
 
 STATION_ID = "12345"
 _NOW = datetime.now(UTC)
@@ -216,7 +216,7 @@ async def test_unload_entry(hass: HomeAssistant) -> None:
 
 
 async def test_remove_entry_cleans_storage(hass: HomeAssistant, hass_storage) -> None:
-    # PHACC mocks Store I/O in-memory via hass_storage, so assert on that.
+    # The HA test package mocks Store I/O in-memory via hass_storage, so assert on that.
     entry = await _setup_entry(hass)
     prefix = f"{DOMAIN}.{STATION_ID}."
     assert [k for k in hass_storage if k.startswith(prefix)]  # stores persisted

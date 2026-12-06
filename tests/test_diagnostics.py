@@ -7,7 +7,6 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.birdweather.const import (
     CONF_STATION_ID,
@@ -17,6 +16,8 @@ from custom_components.birdweather.const import (
 from custom_components.birdweather.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+
+from .ha_compat import MockConfigEntry
 
 STATION_ID = "12345"
 
