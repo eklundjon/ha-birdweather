@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -19,6 +20,18 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     pytest-homeassistant's `hass` already does this; PHACC's doesn't.
     """
     yield
+
+
+@pytest.fixture
+def hass_config_dir(tmp_path: Path) -> str:
+    """Give each test's Home Assistant an empty config directory of its own.
+
+    pytest-homeassistant otherwise uses tests/testing_config, so files the
+    tests write (caches, `www/`, blueprints) would land in the repo and carry
+    over between tests. PHACC, in the minimum job, has no such fixture: there
+    this goes unused and Home Assistant gets a directory inside that package.
+    """
+    return str(tmp_path)
 
 
 @pytest.fixture(autouse=True)
