@@ -1,14 +1,16 @@
 # The Home Assistant version CI's "HA latest" job tests against.
 #
-# Each pytest-homeassistant-custom-component (PHACC) release pins one exact
-# Home Assistant version, so pinning PHACC pins HA. This lives in its own file,
-# rather than in .github/workflows/test.yml, so Dependabot bumps it with each
-# new PHACC release (see dependabot.yml); the bump PR is where a new Home
-# Assistant release first gets tested. The 2025.4 minimum stays pinned in
-# test.yml, out of Dependabot's reach, on purpose.
+# Each pytest-homeassistant release is published from Home Assistant core and
+# pins the Home Assistant release with the same version number, so pinning it
+# pins HA. This lives in its own file, rather than in
+# .github/workflows/test.yml, so Dependabot bumps it with each new release (see
+# dependabot.yml); the bump PR is where a new Home Assistant release first gets
+# tested. The 2025.4 minimum stays pinned in test.yml, out of Dependabot's
+# reach, on purpose, and stays on pytest-homeassistant-custom-component (PHACC):
+# pytest-homeassistant starts at 2026.12, and PHACC stopped at 2026.10.
 #
-# PHACC's own Python floor moves with Home Assistant's. When it rises, raise
-# `latest-python` in test.yml and .python-version together.
-# Dependabot resolves with .python-version, so it won't propose a PHACC release
-# that needs a newer Python than that file says.
-pytest-homeassistant-custom-component==0.13.375
+# The package's Python floor moves with Home Assistant's (3.14.2 for 2026.12).
+# When it rises past what `latest-python` in test.yml and .python-version give,
+# raise both together. Dependabot resolves with .python-version, so it won't
+# propose a release that needs a newer Python than that file says.
+pytest-homeassistant==2026.12.0

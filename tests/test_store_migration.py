@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.birdweather.const import (
     CONF_STATION_ID,
@@ -12,6 +11,8 @@ from custom_components.birdweather.const import (
     DOMAIN,
 )
 from custom_components.birdweather.coordinator import BirdWeatherCoordinator
+
+from .ha_compat import MockConfigEntry
 
 SID = "777"
 

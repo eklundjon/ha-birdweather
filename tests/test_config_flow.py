@@ -8,7 +8,6 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.birdweather.client import BirdWeatherError
 from custom_components.birdweather.config_flow import SECTION_ADVANCED
@@ -29,6 +28,8 @@ from custom_components.birdweather.const import (
     CONF_WATCHED_SPECIES,
     DOMAIN,
 )
+
+from .ha_compat import MockConfigEntry
 
 STATION_ID = "12345"
 _CLIENT = "custom_components.birdweather.config_flow.BirdWeatherClient"

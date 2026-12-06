@@ -37,7 +37,7 @@ _BASELINE = [{"bird": "American Robin", "count": 500}, {"bird": "Barred Owl", "c
 
 def _register_device(hass: HomeAssistant) -> str:
     """Register a device the coordinator's _fire_event can resolve, return id."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .ha_compat import MockConfigEntry
 
     entry = MockConfigEntry(domain=DOMAIN, unique_id="12345", entry_id=ENTRY_ID)
     entry.add_to_hass(hass)

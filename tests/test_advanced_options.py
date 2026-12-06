@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.birdweather.const import (
     CONF_NEW_SPECIES_WINDOW_DAYS,
@@ -19,6 +18,7 @@ from custom_components.birdweather.const import (
 from custom_components.birdweather.coordinator import BirdWeatherCoordinator
 
 from .coordinator_helpers import make_client, make_coordinator
+from .ha_compat import MockConfigEntry
 
 _BASELINE = [{"bird": "American Robin", "count": 100}]
 

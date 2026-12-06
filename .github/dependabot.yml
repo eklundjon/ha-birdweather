@@ -27,14 +27,16 @@ updates:
   #
   # Most entries in requirements_test.txt are deliberately unpinned, so in
   # practice Dependabot bumps two pins: ruff (which the lint job reads straight
-  # out of requirements_test.txt, so a bump updates CI in the same PR) and PHACC
-  # in requirements_ha_latest.txt, which moves CI's "HA latest" job to each new
-  # Home Assistant release. PHACC gets its own group so a Home Assistant bump
-  # that breaks something doesn't hold up the ruff bump.
+  # out of requirements_test.txt, so a bump updates CI in the same PR) and
+  # pytest-homeassistant in requirements_ha_latest.txt, which moves CI's
+  # "HA latest" job to each new Home Assistant release. That gets its own group
+  # so a Home Assistant bump that breaks something doesn't hold up the ruff
+  # bump. The pattern is the exact name: `pytest-homeassistant*` would also
+  # match the retired pytest-homeassistant-custom-component.
   #
   # Dependabot resolves with the Python in .python-version. Without that file it
-  # proposed no PHACC releases needing 3.14 (0.13.368 was skipped). Keep the
-  # file at the "HA latest" job's Python (`latest-python` in test.yml).
+  # proposed no test-package releases needing 3.14 (PHACC 0.13.368 was skipped).
+  # Keep the file at the "HA latest" job's Python (`latest-python` in test.yml).
   - package-ecosystem: pip
     directory: "/"
     schedule:
@@ -44,6 +46,6 @@ updates:
       prefix: chore
     groups:
       home-assistant:
-        patterns: ["pytest-homeassistant-custom-component"]
+        patterns: ["pytest-homeassistant"]
       python:
         patterns: ["*"]

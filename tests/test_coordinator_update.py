@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.birdweather.client import BirdWeatherError
 from custom_components.birdweather.const import (
@@ -29,6 +28,7 @@ from custom_components.birdweather.coordinator import (
 )
 
 from .coordinator_helpers import make_client, make_coordinator
+from .ha_compat import MockConfigEntry
 
 
 def _iso(minutes_ago: int) -> str:

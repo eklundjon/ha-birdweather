@@ -1,18 +1,24 @@
 # Test dependencies for the BirdWeather integration.
 #
-# pytest, pytest-asyncio and the aiohttp mock all come transitively via
-# pytest-homeassistant-custom-component (PHACC), which also pins the exact
-# Home Assistant version it was built against. CI pins a specific PHACC (and
-# thus HA) per matrix job: the 2025.4 floor in .github/workflows/test.yml, and
-# the latest in requirements_ha_latest.txt. This file leaves it unpinned, which
-# locally pulls the latest for a quick dev loop. Recent PHACC releases need
-# Python 3.14; use 3.13 to get the last one that still supports it:
+# Home Assistant itself, pytest, pytest-asyncio and the aiohttp mock come from
+# the HA test package, which is deliberately not listed here. Each CI job
+# installs its own first, then this file:
+#
+# - "HA latest": pytest-homeassistant, pinned in requirements_ha_latest.txt.
+#   It needs Python 3.14.2 or later.
+# - The 2025.4 minimum: pytest-homeassistant-custom-component (PHACC), pinned
+#   as `min-phacc` in .github/workflows/test.yml. It runs on Python 3.13.
+#
+# Listing either package here would break the other job: pip would install
+# PHACC on top of pytest-homeassistant and quietly downgrade Home Assistant,
+# and pytest-homeassistant doesn't install on Python 3.13. Never install both
+# in one venv. Locally (see docs/contributing.md):
 #
 #     uv venv --python 3.14 .venv-test
-#     uv pip install --python .venv-test/bin/python -r requirements_test.txt
+#     uv pip install --python .venv-test/bin/python \
+#       -r requirements_ha_latest.txt -r requirements_test.txt
 #     .venv-test/bin/python -m pytest
 #
-pytest-homeassistant-custom-component
 pytest-cov
 
 # Linter — pinned so local and CI agree: CI's ruff job installs exactly this
