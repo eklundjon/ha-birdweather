@@ -12,8 +12,6 @@ venv/
 .coverage
 .pytest_cache/
 .ruff_cache/
-# pytest-homeassistant's Home Assistant config dir (PHACC kept it in site-packages)
-tests/testing_config/
 
 # Editor
 .vscode/
