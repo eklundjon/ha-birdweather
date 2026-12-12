@@ -266,6 +266,43 @@ async def test_get_baseline_count_sends_an_int_period() -> None:
     assert count == 2 and type(count) is int
 
 
+# ---- get_known_species ----------------------------------------------------- #
+
+
+async def test_get_known_species_returns_each_name_once() -> None:
+    data = {"topSpecies": [
+        {"species": {"commonName": "Robin"}},
+        {"species": {"commonName": None}},  # skipped (no name)
+        {"species": None},                  # skipped
+        {"species": {"commonName": "Owl"}},
+        {"species": {"commonName": "Robin"}},  # repeated name
+    ]}
+    out = await _client(data).get_known_species("1", today=date(2026, 6, 1))
+    assert out == ["Robin", "Owl"]
+
+
+@pytest.mark.parametrize("data", [{}, {"topSpecies": None}, {"topSpecies": []}])
+async def test_get_known_species_empty(data) -> None:
+    assert await _client(data).get_known_species("1", today=date(2026, 6, 1)) == []
+
+
+async def test_get_known_species_asks_for_the_whole_history_of_birds() -> None:
+    session = _PagedSession([{"topSpecies": []}])
+    await BirdWeatherClient(session).get_known_species("7", today=date(2026, 6, 1))
+    req = session.requests[0]
+    assert 'classifications: ["avian"]' in req["query"]
+    assert req["variables"]["ids"] == ["7"]
+    # An all-time window ending today, and a limit well above a station's life list.
+    assert req["variables"]["period"] == {"from": "2015-01-01", "to": "2026-06-01"}
+    assert req["variables"]["limit"] >= 1000
+
+
+async def test_get_known_species_returns_a_long_list_whole() -> None:
+    names = [f"Species {i}" for i in range(250)]
+    data = {"topSpecies": [{"species": {"commonName": n}} for n in names]}
+    assert await _client(data).get_known_species("1", today=date(2026, 6, 1)) == names
+
+
 # ---- get_overview ---------------------------------------------------------- #
 
 

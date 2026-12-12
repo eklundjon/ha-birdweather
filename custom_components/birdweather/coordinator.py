@@ -231,7 +231,12 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._by_class_store   = Store(hass, _STORE_VERSION, f"{DOMAIN}.{station_id}.last_by_class")
 
         # In-memory store state
-        self._seen_species: dict[str, str] = {}       # species → first_seen ISO
+        # species → first_seen ISO. "" for a species the station had already
+        # heard before this install (BirdWeather has no per-species first date).
+        self._seen_species: dict[str, str] = {}
+        # True on a fresh install until the station's full species history has
+        # been folded into _seen_species (retried each poll if the request fails).
+        self._history_pending = True
         self._sp_codes: dict[str, str] = {}           # species → sp_code
         self._sci_names: dict[str, str] = {}          # species → scientific_name
         self._last_seen: dict[str, str] = {}          # species → last_seen ISO
@@ -561,6 +566,23 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if fresh_install and sp not in self._seen_species:
                 self._seen_species[sp] = bat_first_seen.get(sp) or ts or today.isoformat()
                 seen_dirty = True
+
+        # Fresh install: also fold in every species the station has ever heard,
+        # not just the last 24 hours, so a bird heard last month doesn't fire
+        # new_species when it next appears. The 24h pass above has already
+        # recorded real first-heard times; history only adds the rest, with no
+        # date. Best-effort: on failure the 24h seed stands and it's retried.
+        if self._history_pending:
+            try:
+                known = await self._client.get_known_species(self.station_id, today=today)
+            except (aiohttp.ClientError, BirdWeatherError) as err:
+                _LOGGER.warning("Could not fetch the station's species history: %s", err)
+            else:
+                self._history_pending = False
+                for sp in known:
+                    if sp not in self._seen_species:
+                        self._seen_species[sp] = ""
+                        seen_dirty = True
 
         if last_seen_dirty:
             await self._last_seen_store.async_save(self._last_seen)
@@ -1015,6 +1037,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._last_by_class[cls] = rec
 
         self._seen_species   = seen      if isinstance(seen, dict)      else {}
+        # A saved log means the station's history was seeded on an earlier run.
+        self._history_pending = not self._seen_species
         self._last_seen      = last_seen if isinstance(last_seen, dict) else {}
         self._baseline_items   = yearly    if isinstance(yearly, list)    else []
         self._baseline_available = isinstance(yearly, list)
@@ -1221,9 +1245,14 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self._seen_species:
             return []
         # A bird list: bats' first sightings fire new_species but aren't
-        # listed here.
+        # listed here. Neither are species with no first-heard date (heard
+        # before the install), which are known but not "new".
         sorted_items = sorted(
-            ((sp, fs) for sp, fs in self._seen_species.items() if not self._is_bat(sp)),
+            (
+                (sp, fs)
+                for sp, fs in self._seen_species.items()
+                if fs and not self._is_bat(sp)
+            ),
             key=lambda kv: kv[1] or "",
             reverse=True,
         )[:NEW_SPECIES_HISTORY_LIMIT]
@@ -1270,7 +1299,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "sp_code": sp_code,
                 "image_url": self._image_urls.get(sp_code),
                 "last_seen": self._last_seen.get(species),
-                "first_seen": self._seen_species.get(species),
+                "first_seen": self._seen_species.get(species) or None,
                 "rarity_score": round(rank / denom, 4),
                 "yearly_rank": rank,
                 **self._image_attribution(sp_code),

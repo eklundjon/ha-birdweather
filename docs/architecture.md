@@ -93,7 +93,7 @@ The saved files are loaded once, earlier, in `_async_setup` (the coordinator's s
 The poll runs one step at a time (no `asyncio.gather`), which keeps the order of dependencies obvious:
 
 - the rarity baseline (refreshed once a day) has to exist before anything is scored for rarity
-- the 24-hour list fills in `seen_species` on a fresh install before the recent window is checked for new species
+- on a fresh install, the 24-hour list and then the station's full species history fill in `seen_species` before the recent window is checked for new species. The history comes from one `get_known_species` request, made only while the saved log is empty (and retried on the next poll if it fails), so a bird the station heard last month isn't announced as new the first time it turns up after setup
 - notability is scored last, so its recency part sees the whole 24-hour list
 
 ### Why everything funnels through one dict
@@ -114,13 +114,15 @@ The rarity baseline (`topSpecies`), the time-of-day activity, and the date stati
 
 | Store | Rehydrated by | Contents |
 |---|---|---|
-| `birdweather.<id>.seen_species` | `_async_setup` | when each species was first heard, for the life of the station (the one you'd least want to lose) |
+| `birdweather.<id>.seen_species` | `_async_setup` | when each species was first heard, for the life of the station (the one you'd least want to lose). Species the station had already heard before the integration was installed are listed with an empty time, because BirdWeather doesn't say when a species was first heard |
 | `birdweather.<id>.last_seen` | `_async_setup` | species → when it was last heard (busy; written most polls) |
 | `birdweather.<id>.yearly` | `_async_setup` | the rarity baseline ranks |
 | `birdweather.<id>.seven_day` | `_async_setup` | each day's records for the 7-day `rarest_species` list (busy) |
 | `birdweather.<id>.recent_events` | `_async_setup` | the last 50 detections, behind `last_detection` (busy) |
 | `birdweather.<id>.species_meta` | `_async_setup` | the per-species details that rarely change (codes, scientific names, photo URLs, photo credits, reference links), plus `bats`: each bat seen, by name, with its photo and links (bats have no eBird code to look the other details up by) |
 | `birdweather.<id>.last_by_class` | `_async_setup` | the newest bird and newest bat detection, kept apart from the event buffer so a night of bats can't push out the last bird |
+
+Only an empty or missing `seen_species` file is seeded from the station's history. An existing file is never rewritten from it, so upgrading doesn't change what a long-running install has recorded.
 
 Each file is only written when its data changes, tracked with a dirty flag. The split is on purpose. Home Assistant's `Store` rewrites the whole file on any change, so the busy files (`last_seen`, `seven_day`, `recent_events`) and the irreplaceable `seen_species` are kept apart from the per-species details, which only change when a species is heard for the first time. Those details share one file, `species_meta`, so a new species costs one write instead of five.
 
