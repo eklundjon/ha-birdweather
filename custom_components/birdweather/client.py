@@ -60,12 +60,15 @@ _DETECTION_PAGE_SIZE = 100
 
 _DETECTIONS_QUERY = """
 query stationDetections(
-  $id: ID!, $first: Int, $after: String, $classifications: [String!]
+  $id: ID!, $first: Int, $after: String, $classifications: [String!],
+  $period: InputDuration
 ) {
   station(id: $id) {
     id
     name
-    detections(first: $first, after: $after, classifications: $classifications) {
+    detections(
+      first: $first, after: $after, classifications: $classifications, period: $period
+    ) {
       pageInfo { hasNextPage endCursor }
       nodes {
         id
@@ -220,6 +223,15 @@ query stationDailyHistory($id: ID!, $period: InputDuration) {
 """
 
 
+# The station's IANA time zone, in its own small query so that a problem with
+# this one field can never break the station lookups the config flow relies on.
+_STATION_TIMEZONE_QUERY = """
+query stationTimezone($id: ID!) {
+  station(id: $id) { timezone }
+}
+"""
+
+
 _STATION_QUERY = """
 query station($id: ID!) {
   station(id: $id) {
@@ -359,6 +371,14 @@ class BirdWeatherClient:
         node = data.get("station")
         return _clean_station(node) if node else None
 
+    async def get_station_timezone(self, station_id: str) -> str | None:
+        """The station's IANA time zone name (e.g. "America/Los_Angeles"), or
+        None when BirdWeather reports none. Not validated here: the caller
+        decides what to do with a name it can't resolve."""
+        data = await self._query(_STATION_TIMEZONE_QUERY, {"id": station_id})
+        name = (data.get("station") or {}).get("timezone")
+        return (name.strip() or None) if isinstance(name, str) else None
+
     async def nearby_stations(
         self, lat: float, lon: float, radius_km: float = 25.0, first: int = 25
     ) -> list[dict[str, Any]]:
@@ -391,21 +411,45 @@ class BirdWeatherClient:
         return [_normalise_detection(n) for n in nodes]
 
     async def _get_detection_nodes(
-        self, station_id: str, first: int, classifications: list[str] | None = None
+        self,
+        station_id: str,
+        first: int,
+        classifications: list[str] | None = None,
+        period: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """Up to `first` most recent detection nodes, fetched page by page.
+        """Up to `first` most recent detection nodes (see _fetch_detection_nodes)."""
+        nodes, _ = await self._fetch_detection_nodes(
+            station_id, first, classifications, period
+        )
+        return nodes
 
-        A bounded recent sample, not complete history. Stops early on an empty
-        page, a page that adds nothing new, or a missing or repeated cursor, so
-        a misbehaving API can't loop; overlapping pages are de-duplicated by
-        detection id, so the result can hold fewer than `first` rows.
-        `classifications` (BirdWeather's, e.g. ["avian"] or ["bat"]) limits the
-        feed to those classes; None fetches every class.
+    async def _fetch_detection_nodes(
+        self,
+        station_id: str,
+        first: int,
+        classifications: list[str] | None = None,
+        period: dict[str, Any] | None = None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Up to `first` most recent detection nodes, fetched page by page,
+        plus whether more matching detections were left behind.
+
+        Without `period` this is a bounded recent sample. With `period` (an
+        InputDuration, e.g. {"count": 24, "unit": "hour"}) it is every
+        detection inside that window, newest first, so `first` acts only as a
+        safety limit and the flag says whether it was hit before the window
+        was exhausted (the oldest detections of the window are the ones left
+        out). Stops early on an empty page, a page that adds nothing new, or a
+        missing or repeated cursor, so a misbehaving API can't loop;
+        overlapping pages are de-duplicated by detection id, so the result can
+        hold fewer than `first` rows. `classifications` (BirdWeather's, e.g.
+        ["avian"] or ["bat"]) limits the feed to those classes; None fetches
+        every class.
         """
         nodes: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
         seen_cursors: set[str] = set()
         after = None
+        has_more = False
         for _ in range(max(0, math.ceil(first / _DETECTION_PAGE_SIZE))):
             variables: dict[str, Any] = {
                 "id": station_id,
@@ -414,16 +458,21 @@ class BirdWeatherClient:
             }
             if classifications is not None:
                 variables["classifications"] = classifications
+            if period is not None:
+                variables["period"] = period
             data = await self._query(_DETECTIONS_QUERY, variables)
             station = data.get("station")
             if station is None:
                 raise BirdWeatherError("Station not found or not publicly accessible")
             connection = station.get("detections") or {}
             page = connection.get("nodes") or []
+            page_info = connection.get("pageInfo") or {}
+            has_more = bool(page_info.get("hasNextPage"))
             if not page:
+                has_more = False
                 break
             previous_count = len(nodes)
-            for node in page:
+            for index, node in enumerate(page):
                 if node.get("id") is not None:
                     detection_id = str(node["id"])
                     if detection_id in seen_ids:
@@ -431,12 +480,11 @@ class BirdWeatherClient:
                     seen_ids.add(detection_id)
                 nodes.append(node)
                 if len(nodes) >= first:
-                    return nodes
-            page_info = connection.get("pageInfo") or {}
+                    return nodes, has_more or index < len(page) - 1
             cursor = page_info.get("endCursor")
             if (
                 len(nodes) == previous_count
-                or not page_info.get("hasNextPage")
+                or not has_more
                 or not isinstance(cursor, str)
                 or not cursor
                 or cursor in seen_cursors
@@ -444,7 +492,7 @@ class BirdWeatherClient:
                 break
             seen_cursors.add(cursor)
             after = cursor
-        return nodes
+        return nodes, has_more
 
     # --- pipeline-contract adapters --------------------------------------
     #
@@ -458,6 +506,7 @@ class BirdWeatherClient:
         station_id: str,
         first: int = 300,
         classifications: list[str] | None = None,
+        period: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Recent detection events in the Haikubox raw-payload shape.
 
@@ -465,9 +514,13 @@ class BirdWeatherClient:
         `audio`, `confidence`) alongside the haikubox keys so the coordinator
         can thread them through after normalisation, plus `classification`
         ("bird" or "bat") and, for bats, the reported `behavior`.
-        `classifications` limits the feed (see _get_detection_nodes).
+        `classifications` limits the feed and `period` bounds it to a time
+        window (see _fetch_detection_nodes). The result's `truncated` is True
+        when `first` cut the feed short of the whole window.
         """
-        nodes = await self._get_detection_nodes(station_id, first, classifications)
+        nodes, truncated = await self._fetch_detection_nodes(
+            station_id, first, classifications, period
+        )
         out: list[dict[str, Any]] = []
         for n in nodes:
             sp = n.get("species") or {}
@@ -492,7 +545,7 @@ class BirdWeatherClient:
                     **_species_attribution(sp),
                 }
             )
-        return {"detections": out}
+        return {"detections": out, "truncated": truncated}
 
     async def get_baseline_count(
         self, station_id: str, months: int = 1, limit: int = 200
@@ -527,6 +580,7 @@ class BirdWeatherClient:
         today: date,
         new_species_cutoff: date,
         baseline_days: int,
+        timezone: str | None = None,
     ) -> dict[str, Any]:
         """Native per-period aggregates for the activity / diversity / new-species
         / history sensors, in a single GraphQL round-trip. The bird figures are
@@ -538,20 +592,26 @@ class BirdWeatherClient:
         today-top list (already ranked by count, with image + scientific name
         straight from the API). BirdWeather predates `_ALLTIME_FROM`, which stands
         in for "all time" on the from/to windows (InputDuration needs both bounds).
+
+        `today` and the cutoff are dates in the station's own time zone, so
+        `timezone` (an IANA name) goes into every period: BirdWeather then reads
+        the from/to dates as days of that zone rather than UTC days.
         """
         today_iso = today.isoformat()
         cutoff_iso = new_species_cutoff.isoformat()
+        periods: dict[str, dict[str, Any]] = {
+            "today": {"count": 1, "unit": "day"},
+            "baseline": {"count": baseline_days, "unit": "day"},
+            "life": {"from": _ALLTIME_FROM, "to": today_iso},
+            "recent": {"from": cutoff_iso, "to": today_iso},
+            "hist": {"from": _ALLTIME_FROM, "to": cutoff_iso},
+        }
+        if timezone:
+            for period in periods.values():
+                period["timezone"] = timezone
         data = await self._query(
             _OVERVIEW_QUERY,
-            {
-                "id": station_id,
-                "ids": [station_id],
-                "today": {"count": 1, "unit": "day"},
-                "baseline": {"count": baseline_days, "unit": "day"},
-                "life": {"from": _ALLTIME_FROM, "to": today_iso},
-                "recent": {"from": cutoff_iso, "to": today_iso},
-                "hist": {"from": _ALLTIME_FROM, "to": cutoff_iso},
-            },
+            {"id": station_id, "ids": [station_id], **periods},
         )
         st = data.get("station") or {}
         today_c = data.get("today") or {}

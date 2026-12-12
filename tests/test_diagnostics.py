@@ -37,6 +37,7 @@ async def test_diagnostics_redacts_station_identity(hass: HomeAssistant) -> None
         baseline_species_count=42,
         baseline_fetched_date=date(2026, 6, 15),
         lifetime_species_count=87,
+        station_timezone="Europe/Berlin",
         data={"recent_detections": []},
     )
 
@@ -58,6 +59,7 @@ async def test_diagnostics_redacts_station_identity(hass: HomeAssistant) -> None
     assert coord["baseline_species_count"] == 42
     assert coord["baseline_fetched_date"] == "2026-06-15"
     assert coord["lifetime_species_count"] == 87
+    assert coord["station_timezone"] == "Europe/Berlin"
     assert diag["data"] == {"recent_detections": []}
 
 
@@ -75,11 +77,13 @@ async def test_diagnostics_handles_unfetched_baseline(hass: HomeAssistant) -> No
         baseline_species_count=0,
         baseline_fetched_date=None,
         lifetime_species_count=0,
+        station_timezone=None,
         data=None,
     )
 
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["coordinator"]["baseline_fetched_date"] is None
+    assert diag["coordinator"]["station_timezone"] is None
 
 
 async def test_diagnostics_available_when_setup_has_not_completed(hass: HomeAssistant) -> None:

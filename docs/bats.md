@@ -59,7 +59,7 @@ Bat recordings are ultrasonic and play as silence without processing, so the pla
 
 ## How it works
 
-- The integration fetches two detection feeds each poll: up to 300 bird detections and, with bat support on, up to 100 bat detections, each filtered to its class by BirdWeather. A busy night of bats can't push the birds out of their feed.
+- The integration fetches two detection feeds each poll: every bird detection of the last 24 hours (up to a safety limit) and, with bat support on, up to 100 bat detections, each filtered to its class by BirdWeather. A busy night of bats can't push the birds out of their feed.
 - The bird totals use BirdWeather's class filter too, and today's bat totals come back in the same request.
 - BirdWeather often reports a group rather than a species, such as "Bats" or "Vesper Bats". Those count as bats like any other.
 - BirdWeather's classifier uses the station's location to decide which species are plausible. If the station's location is wrong in the BirdWeather app, expect generic "Bats" and few bird species.

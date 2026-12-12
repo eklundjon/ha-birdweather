@@ -27,6 +27,10 @@ Each poll fetches the last 24 hours of detections plus BirdWeather's own totals 
 - `peak_activity_hour` comes from the station's time-of-day activity over the last 7 days, fetched once a day.
 - The PUC hardware sensors are created on the first poll, and only for the groups of readings your station reports, so a station that isn't a PUC gets none. If a station starts reporting them later, they appear after a restart.
 
+## Daily values reset at an odd time of day
+
+"Today" follows the station's own time zone as BirdWeather reports it (falling back to Home Assistant's time zone, then UTC), so the daily refresh and the 7-day rarity list roll over at the station's midnight. If they don't, check `station_timezone` in the integration's diagnostics: `null` means BirdWeather reported no usable zone and Home Assistant's own time zone (**Settings → System → General**) is in use. The rolling 24-hour and 1-hour windows never depend on the time zone.
+
 ## `last_detection` is fine but `notable_species` is `unknown`
 
 These behave differently on purpose:

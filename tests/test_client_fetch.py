@@ -111,7 +111,7 @@ async def test_inaccessible_station_raises(method) -> None:
 async def test_accessible_station_without_detections() -> None:
     data = {"station": {"detections": {"nodes": []}, "topSpecies": []}}
     client = _client(data)
-    assert await client.get_raw_detections("1") == {"detections": []}
+    assert await client.get_raw_detections("1") == {"detections": [], "truncated": False}
     assert await client.get_baseline_count("1") == []
 
 
@@ -499,3 +499,154 @@ async def test_query_carries_retry_after_on_http_error() -> None:
     with pytest.raises(BirdWeatherError) as excinfo:
         await client.get_raw_detections("1", first=10)
     assert excinfo.value.retry_after == 1800
+
+
+# ---- time-windowed detection fetches ---------------------------------------- #
+
+_WINDOW = {"count": 24, "unit": "hour"}
+
+
+async def test_windowed_fetch_sends_the_period_and_pages_through_the_window() -> None:
+    session = _PagedSession([
+        _detection_page(range(0, 100), cursor="p1", has_next=True),
+        _detection_page(range(100, 200), cursor="p2", has_next=True),
+        _detection_page(range(200, 250), cursor="p3", has_next=False),
+    ])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=2000, classifications=["avian"], period=_WINDOW
+    )
+    # More than the old 300-detection cap: every detection in the window.
+    assert len(result["detections"]) == 250
+    assert result["truncated"] is False
+    assert [r["variables"] for r in session.requests] == [
+        {"id": "1", "first": 100, "after": None, "classifications": ["avian"], "period": _WINDOW},
+        {"id": "1", "first": 100, "after": "p1", "classifications": ["avian"], "period": _WINDOW},
+        {"id": "1", "first": 100, "after": "p2", "classifications": ["avian"], "period": _WINDOW},
+    ]
+    assert "period: $period" in session.requests[0]["query"]
+
+
+async def test_windowed_fetch_beyond_three_pages() -> None:
+    pages = [
+        _detection_page(range(i * 100, (i + 1) * 100), cursor=f"p{i}", has_next=i < 9)
+        for i in range(10)
+    ]
+    session = _PagedSession(pages)
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=2000, period=_WINDOW
+    )
+    assert len(result["detections"]) == 1000
+    assert result["truncated"] is False
+    assert len(session.requests) == 10
+
+
+async def test_safety_limit_caps_requests_and_reports_truncation() -> None:
+    # An endless feed: the safety limit, not the API, ends the fetch.
+    session = _PagedSession([
+        _detection_page(range(i * 100, (i + 1) * 100), cursor=f"p{i}", has_next=True)
+        for i in range(30)
+    ])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=500, period=_WINDOW
+    )
+    assert len(result["detections"]) == 500
+    assert result["truncated"] is True
+    assert len(session.requests) == 5
+
+
+async def test_limit_exactly_matching_the_window_is_not_truncated() -> None:
+    session = _PagedSession([_detection_page(range(100), cursor="a", has_next=False)])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=100, period=_WINDOW
+    )
+    assert len(result["detections"]) == 100
+    assert result["truncated"] is False
+
+
+async def test_oversized_page_beyond_the_limit_counts_as_truncated() -> None:
+    session = _PagedSession([_detection_page(range(100), has_next=False)])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=20, period=_WINDOW
+    )
+    assert len(result["detections"]) == 20
+    assert result["truncated"] is True
+
+
+async def test_unusable_cursor_with_more_pages_reports_truncation() -> None:
+    session = _PagedSession([_detection_page(range(100), cursor=None, has_next=True)])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=500, period=_WINDOW
+    )
+    assert len(result["detections"]) == 100
+    assert result["truncated"] is True
+
+
+async def test_page_budget_exhausted_by_duplicates_reports_truncation() -> None:
+    # Overlapping pages shrink the haul below the limit; the page budget ends
+    # the loop with more still available.
+    session = _PagedSession([
+        _detection_page(range(100), cursor="a", has_next=True),
+        _detection_page([99, *range(100, 199)], cursor="b", has_next=True),
+    ])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=200, period=_WINDOW
+    )
+    assert len(result["detections"]) == 199
+    assert result["truncated"] is True
+
+
+async def test_unwindowed_fetch_sends_no_period() -> None:
+    session = _PagedSession([_detection_page(range(3))])
+    await BirdWeatherClient(session).get_raw_detections("1")
+    assert "period" not in session.requests[0]["variables"]
+
+
+# ---- station time zone ------------------------------------------------------ #
+
+
+@pytest.mark.parametrize(
+    ("station", "expected"),
+    [
+        ({"timezone": "Pacific/Auckland"}, "Pacific/Auckland"),
+        ({"timezone": "  America/Los_Angeles "}, "America/Los_Angeles"),
+        ({"timezone": ""}, None),
+        ({"timezone": "   "}, None),
+        ({"timezone": None}, None),
+        ({"timezone": 5}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+async def test_get_station_timezone(station, expected) -> None:
+    assert await _client({"station": station}).get_station_timezone("1") == expected
+
+
+async def test_station_timezone_has_its_own_query() -> None:
+    session = _PagedSession([{"station": {"timezone": "UTC"}}])
+    await BirdWeatherClient(session).get_station_timezone("1")
+    assert session.requests[0]["variables"] == {"id": "1"}
+    assert "timezone" in session.requests[0]["query"]
+
+
+async def test_overview_periods_carry_the_timezone() -> None:
+    session = _PagedSession([{}])
+    await BirdWeatherClient(session).get_overview(
+        "1", today=date(2026, 12, 13), new_species_cutoff=date(2026, 11, 13),
+        baseline_days=30, timezone="Pacific/Auckland",
+    )
+    variables = session.requests[0]["variables"]
+    periods = {k: variables[k] for k in ("today", "baseline", "life", "recent", "hist")}
+    assert all(p["timezone"] == "Pacific/Auckland" for p in periods.values())
+    assert periods["recent"] == {
+        "from": "2026-11-13", "to": "2026-12-13", "timezone": "Pacific/Auckland",
+    }
+
+
+async def test_overview_without_a_timezone_leaves_periods_untouched() -> None:
+    session = _PagedSession([{}])
+    await BirdWeatherClient(session).get_overview(
+        "1", today=date(2026, 12, 13), new_species_cutoff=date(2026, 11, 13),
+        baseline_days=30,
+    )
+    variables = session.requests[0]["variables"]
+    assert all("timezone" not in variables[k] for k in ("today", "baseline", "life", "recent", "hist"))

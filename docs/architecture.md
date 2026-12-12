@@ -108,7 +108,7 @@ The coordinator keeps three kinds of state.
 The 1-hour recent list, the 24-hour list, the notability ranking and today's top species, all worked out again from the current detection feed and overview.
 
 ### 2. Kept in memory for the day
-The rarity baseline (`topSpecies`), the time-of-day activity, and the date statistics were last imported. Each is refreshed once per calendar day and kept between polls.
+The rarity baseline (`topSpecies`), the time-of-day activity, and the date statistics were last imported, plus the station's time zone. Each of the first three is refreshed once per calendar day (a day in the station's own time zone, see [api.md](api.md#day-boundaries-and-time-zones)) and kept between polls. The time zone is looked up once.
 
 ### 3. Saved to disk (`.storage/`, seven files per station)
 
