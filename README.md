@@ -32,7 +32,7 @@ This is a Home Assistant integration for [BirdWeather](https://www.birdweather.c
 - **Play the call** (beta). A play button on the bird card and in the list card's details plays the detection's recording (its soundscape) in your browser. It's off by default; turn it on in the integration's options. If the station has audio sharing turned off, its soundscapes are silent, so the button plays nothing. The integration streams BirdWeather's clip directly and can't tell that a clip is silent.
 - **Daily activity rhythm.** A **Peak activity hour** sensor (the station's dawn-chorus peak) with a 24-hour `hourly_activity` curve for chart cards, plus a small hourly chart (▁▂▅█) for each species in the list card's details, showing when that bird is most active.
 - **Long-term history.** The integration loads the station's real daily history into Home Assistant's Statistics, detections per day and species per day all the way back to its first day, so the built-in Statistics graph card can chart months of trends. No Grafana required.
-- **Automations.** Device triggers for new species, unusual visitors and species you're watching for, plus blueprints for photo notifications and for playing a call on a speaker.
+- **Automations.** Device triggers for new species, unusual visitors, species you're watching for and the first detection of each species each day, plus blueprints for photo notifications and for playing a call on a speaker.
 - **Watched species.** Pick (or type) species you want to hear about. A device trigger fires when one is heard, and a **Watched species** sensor lists the ones your station has recorded, which you can put in the list card for a "birds of interest" view.
 - **Confidence controls.** Two optional thresholds: one hides low-confidence "maybe" detections from the feed, and one only fires alerts for confident detections. They're independent, so you can still see the maybes but only get notified about sure things. The cards show a low, medium or high confidence label.
 - **Bats.** On a bat-edition PUC, turn on bat support for bat sensors (the last bat, and bats in the last 24 hours), a bat list card that shows each bat's reported behavior, and a "bat activity" trigger. Bird counts never include bats ([details](https://github.com/eklundjon/ha-birdweather/blob/main/docs/bats.md)).
@@ -106,7 +106,7 @@ entities:
 
 ### Automations
 
-The automation editor offers device triggers (**When → Device**) for new species, unusual visitors and watched species, and there are four blueprints for photo notifications and for playing a call on a speaker, each with a one-click import badge. See [docs/automations.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/automations.md).
+The automation editor offers device triggers (**When → Device**) for new species, unusual visitors, watched species and the first detection of the day, and there are five blueprints for photo notifications and for playing a call on a speaker, each with a one-click import badge. See [docs/automations.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/automations.md).
 
 ## Options
 

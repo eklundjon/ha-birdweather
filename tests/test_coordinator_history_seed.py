@@ -205,8 +205,10 @@ async def test_history_retry_leaves_recent_species_to_the_live_check(
     await coord._async_update_data()
     await hass.async_block_till_done()
 
+    # The owl is also its species' first detection of the day.
     assert [(e.data["type"], e.data["species"]) for e in events] == [
-        ("new_species", "Barred Owl")
+        ("new_species", "Barred Owl"),
+        ("first_of_day", "Barred Owl"),
     ]
     assert coord._seen_species["Barred Owl"] != ""
     assert coord._history_pending is False
@@ -263,7 +265,8 @@ async def test_historical_species_does_not_fire_new_species(hass: HomeAssistant)
     await coord._async_update_data()
     await hass.async_block_till_done()
 
-    assert [e.data["type"] for e in events] == []
+    # Not new, but still the owl's first detection of the day.
+    assert [e.data["type"] for e in events] == ["first_of_day"]
     assert coord._seen_species["Barred Owl"] == ""
 
 
@@ -284,8 +287,11 @@ async def test_new_species_still_fires_for_a_species_never_heard(
     await coord._async_update_data()
     await hass.async_block_till_done()
 
+    # The owl and the cardinal are also each species' first detection of the day.
     assert [(e.data["type"], e.data["species"]) for e in events] == [
-        ("new_species", "Northern Cardinal")
+        ("new_species", "Northern Cardinal"),
+        ("first_of_day", "Barred Owl"),
+        ("first_of_day", "Northern Cardinal"),
     ]
     assert events[0].data["lifetime_species_count"] == 3
     assert coord._seen_species["Northern Cardinal"] != ""
@@ -306,7 +312,10 @@ async def test_without_history_a_known_species_would_fire(hass: HomeAssistant) -
     await coord._async_update_data()
     await hass.async_block_till_done()
 
-    assert [e.data["species"] for e in events] == ["Barred Owl"]
+    assert [(e.data["type"], e.data["species"]) for e in events] == [
+        ("new_species", "Barred Owl"),
+        ("first_of_day", "Barred Owl"),
+    ]
 
 
 async def test_watched_list_shows_no_date_for_historical_species() -> None:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from homeassistant.components import automation
 from homeassistant.const import CONF_DEVICE_ID, CONF_DOMAIN, CONF_PLATFORM, CONF_TYPE
@@ -16,6 +19,7 @@ from custom_components.birdweather.const import (
     CONF_STATION_ID,
     DOMAIN,
     EVENT_BIRDWEATHER,
+    TRIGGER_FIRST_OF_DAY,
     TRIGGER_NEW_SPECIES,
     TRIGGER_TYPES,
     TRIGGER_UNUSUAL_VISITOR,
@@ -70,6 +74,36 @@ async def test_lists_all_trigger_types(hass: HomeAssistant, device_id: str) -> N
         assert t[CONF_PLATFORM] == "device"
         assert t[CONF_DOMAIN] == DOMAIN
         assert t[CONF_DEVICE_ID] == device_id
+
+
+async def test_first_of_day_is_offered_and_fires(
+    hass: HomeAssistant, device_id: str, action_events: list
+) -> None:
+    triggers = await device_trigger.async_get_triggers(hass, device_id)
+    assert TRIGGER_FIRST_OF_DAY in {t[CONF_TYPE] for t in triggers}
+
+    await _install_automation(hass, device_id, TRIGGER_FIRST_OF_DAY)
+    hass.bus.async_fire(
+        EVENT_BIRDWEATHER,
+        {"device_id": device_id, "type": TRIGGER_FIRST_OF_DAY, "species": "Barred Owl"},
+    )
+    hass.bus.async_fire(
+        EVENT_BIRDWEATHER,
+        {"device_id": device_id, "type": TRIGGER_NEW_SPECIES, "species": "Barred Owl"},
+    )
+    await hass.async_block_till_done()
+    assert len(action_events) == 1
+
+
+def test_every_trigger_type_is_translated() -> None:
+    """Each device trigger needs a label in the automation editor, and the
+    translation file has to match strings.json."""
+    pkg = Path(device_trigger.__file__).parent
+    strings = json.loads((pkg / "strings.json").read_text(encoding="utf-8"))
+    english = json.loads((pkg / "translations" / "en.json").read_text(encoding="utf-8"))
+    labels = strings["device_automation"]["trigger_type"]
+    assert set(labels) == set(TRIGGER_TYPES + BAT_TRIGGER_TYPES)
+    assert english["device_automation"] == strings["device_automation"]
 
 
 async def test_fires_on_matching_event(

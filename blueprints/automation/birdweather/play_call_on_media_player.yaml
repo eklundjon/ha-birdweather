@@ -34,6 +34,8 @@ blueprint:
               value: unusual_visitor
             - label: Watched species
               value: watched_species
+            - label: First of the day
+              value: first_of_day
     media_player:
       name: Media player
       description: Where to play the recording (a speaker, display, etc.).

@@ -24,6 +24,7 @@ _STORE_ATTRS = (
     "_events_store",
     "_meta_store",
     "_by_class_store",
+    "_seen_today_store",
 )
 
 
@@ -122,6 +123,10 @@ def make_coordinator(
     c._baseline_items = []
     c._seven_day_data = {}
     c._prev_recent_species = None
+    c._seen_today = set()
+    c._seen_today_date = None
+    c._first_of_day_primed = False
+    c._first_of_day_tz_generation = None
     for attr in _STORE_ATTRS:
         setattr(c, attr, FakeStore())
     for key, value in attrs.items():

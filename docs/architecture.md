@@ -25,11 +25,11 @@ graph TB
         Sensors["sensor.py + binary_sensor.py<br/>15 sensors (+4 bat) + PUC hardware + 1 binary sensor<br/>(entity.py: shared device-info base)"]
         Cards["www/*.js<br/>bird-card + bird-list-card"]
         Diag["diagnostics.py<br/>redacted bundle"]
-        Triggers["device_trigger.py<br/>4 device triggers"]
+        Triggers["device_trigger.py<br/>5 device triggers"]
     end
     subgraph External
         API["app.birdweather.com/graphql"]
-        HAStore["HA .storage/<br/>7 JSON files"]
+        HAStore["HA .storage/<br/>8 JSON files"]
     end
 
     ConfigFlow -- "validates station (client.py)" --> API
@@ -59,7 +59,7 @@ custom_components/birdweather/
 ├── config_flow.py        # setup (finding the station, bat support), reconfigure, options
 ├── const.py              # domain, config keys, defaults, event and trigger names
 ├── coordinator.py        # BirdWeatherCoordinator: runs each poll
-├── device_trigger.py     # new_species, unusual_visitor, watched_species and bat_activity triggers
+├── device_trigger.py     # new_species, unusual_visitor, watched_species, first_of_day and bat_activity triggers
 ├── diagnostics.py        # the diagnostics download, with the station removed
 ├── entity.py             # BirdWeatherEntity: shared device info for the platforms
 ├── legacy_card_loader.py # removes the /local card loader that 0.6.0 and 0.7.0 installed
@@ -94,6 +94,7 @@ The poll runs one step at a time (no `asyncio.gather`), which keeps the order of
 
 - the rarity baseline (refreshed once a day) has to exist before anything is scored for rarity
 - on a fresh install, the 24-hour list and then the station's full species history fill in `seen_species` before the recent window is checked for new species. The history comes from one `get_known_species` request, made until `history_seeded` is saved in `species_meta` (and retried on the next poll if it fails, even across a restart), so a bird the station heard last month isn't announced as new the first time it turns up after setup
+- `first_of_day` is evaluated after the other events, from the 24-hour list, against the station's local date, using the station time zone the coordinator has already resolved (`station_tzinfo`)
 - notability is scored last, so its recency part sees the whole 24-hour list
 
 ### Why everything funnels through one dict
@@ -110,7 +111,7 @@ The 1-hour recent list, the 24-hour list, the notability ranking and today's top
 ### 2. Kept in memory for the day
 The rarity baseline (`topSpecies`), the time-of-day activity, and the date statistics were last imported, plus the station's time zone. Each of the first three is refreshed once per calendar day (a day in the station's own time zone, see [api.md](api.md#day-boundaries-and-time-zones)) and kept between polls. The time zone is looked up once per start-up, and again once per local day while the station has no usable zone.
 
-### 3. Saved to disk (`.storage/`, seven files per station)
+### 3. Saved to disk (`.storage/`, eight files per station)
 
 | Store | Rehydrated by | Contents |
 |---|---|---|
@@ -121,6 +122,7 @@ The rarity baseline (`topSpecies`), the time-of-day activity, and the date stati
 | `birdweather.<id>.recent_events` | `_async_setup` | the last 50 detections, behind `last_detection` (busy) |
 | `birdweather.<id>.species_meta` | `_async_setup` | the per-species details that rarely change (codes, scientific names, photo URLs, photo credits, reference links), plus `bats`: each bat seen, by name, with its photo and links (bats have no eBird code to look the other details up by) |
 | `birdweather.<id>.last_by_class` | `_async_setup` | the newest bird and newest bat detection, kept apart from the event buffer so a night of bats can't push out the last bird |
+| `birdweather.<id>.seen_today` | `_async_setup` | the local date and the species already announced by `first_of_day` that day, so a restart mid-day doesn't repeat them (small; written when a species is added or the day rolls over) |
 
 The station's history is folded into `seen_species` until `history_seeded` is saved as true in `species_meta`. An existing install with a saved `seen_species` log and no `history_seeded` flag counts as already seeded and is not seeded from the history, so upgrading doesn't change what a long-running install has recorded. Folding the history in only adds species that aren't in the log yet; it never rewrites entries already there.
 
@@ -209,7 +211,7 @@ The cards are generated from the Haikubox integration's cards by `scripts/sync-c
 
 ## Automation events
 
-The coordinator fires one event, `birdweather_event`, for detections worth knowing about, with a `type` field saying which kind: `new_species`, `unusual_visitor`, `watched_species` or `bat_activity`. That's the one-event, many-types pattern Home Assistant uses for `deconz_event` and `bthome_ble_event`. [`device_trigger.py`](../custom_components/birdweather/device_trigger.py) offers each type as a device trigger by handing off to the core event trigger, filtered to this device's events of that type. `bat_activity` is only offered with bat support on. The four blueprints under `blueprints/automation/birdweather/` are examples; see [automations.md](automations.md).
+The coordinator fires one event, `birdweather_event`, for detections worth knowing about, with a `type` field saying which kind: `new_species`, `unusual_visitor`, `watched_species`, `first_of_day` or `bat_activity`. That's the one-event, many-types pattern Home Assistant uses for `deconz_event` and `bthome_ble_event`. [`device_trigger.py`](../custom_components/birdweather/device_trigger.py) offers each type as a device trigger by handing off to the core event trigger, filtered to this device's events of that type. `bat_activity` is only offered with bat support on. The five blueprints under `blueprints/automation/birdweather/` are examples; see [automations.md](automations.md).
 
 ## Design choices worth knowing
 

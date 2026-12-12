@@ -137,7 +137,7 @@ Two options in the integration's **Configure** dialog use confidence, and they'r
 
 `last_detection` and `new_species` are saved, so they come back after a restart. `notable_species` isn't saved on purpose: it only covers the last 24 hours, so after a day with nothing heard it shows `unknown`, with the bird-off icon.
 
-The integration keeps seven files per station in Home Assistant's `.storage` folder (see [architecture.md](architecture.md)):
+The integration keeps eight files per station in Home Assistant's `.storage` folder (see [architecture.md](architecture.md)):
 
 | File | Contents |
 |---|---|
@@ -148,3 +148,4 @@ The integration keeps seven files per station in Home Assistant's `.storage` fol
 | `birdweather.<station_id>.recent_events` | The last 50 detections, for `last_detection` |
 | `birdweather.<station_id>.species_meta` | Details for each species (codes, scientific names, photo URLs, photo credits, reference links), plus the bats seen, by name |
 | `birdweather.<station_id>.last_by_class` | The newest bird and the newest bat, for `last_bird_detection` and `last_bat_detection` |
+| `birdweather.<station_id>.seen_today` | The species already announced today by the `first_of_day` trigger, and the date they belong to |

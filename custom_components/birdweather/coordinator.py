@@ -53,6 +53,7 @@ from .const import (
     RARITY_PERIOD_MONTHS,
     RECENT_WINDOW_HOURS,
     TRIGGER_BAT_ACTIVITY,
+    TRIGGER_FIRST_OF_DAY,
     TRIGGER_NEW_SPECIES,
     TRIGGER_UNUSUAL_VISITOR,
     TRIGGER_WATCHED_SPECIES,
@@ -63,6 +64,7 @@ from .normalize import (
     _apply_notability_scores,
     _apply_rarity_scores,
     _build_recent_events,
+    _confidence_band,
     _ebird_url,
     _filter_by_confidence,
     _filter_by_dt,
@@ -138,6 +140,7 @@ _STORE_SUFFIXES = (
     "recent_events",
     "species_meta",
     "last_by_class",
+    "seen_today",
 )
 
 # Legacy per-station stores from earlier versions: the five cold maps now folded
@@ -263,6 +266,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # per-map stores on first load — see _load_stores.)
         self._meta_store       = Store(hass, _STORE_VERSION, f"{DOMAIN}.{station_id}.species_meta")
         self._by_class_store   = Store(hass, _STORE_VERSION, f"{DOMAIN}.{station_id}.last_by_class")
+        self._seen_today_store = Store(hass, _STORE_VERSION, f"{DOMAIN}.{station_id}.seen_today")
 
         # In-memory store state
         # species → first_seen ISO. "" for a species the station had already
@@ -289,6 +293,20 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # unusual_visitor edge detection (None until first poll baselines).
         self._prev_recent_species: set[str] | None = None
+
+        # first_of_day: the species already announced on the station's current
+        # local day, and that day's date (ISO). Persisted, so a restart
+        # mid-day doesn't announce them again. The day is the station's own
+        # (its IANA zone from BirdWeather), falling back to Home Assistant's
+        # zone until that's known. `_first_of_day_primed` is False until the
+        # first evaluation of a session: a fresh install, or a restart onto a
+        # new day, records what's already been heard without announcing it.
+        self._seen_today: set[str] = set()
+        self._seen_today_date: str | None = None
+        self._first_of_day_primed = False
+        # The station time zone generation seen at the last evaluation, so a
+        # change of resolved zone can be noticed.
+        self._first_of_day_tz_generation: int | None = None
 
     # ------------------------------------------------------------------
     # DataUpdateCoordinator interface
@@ -771,6 +789,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 seen_dirty = True
         # The same for bats in the recent window (empty without bat support).
         bat_recent = _normalise_detections(bat_recent_raw, audio_enabled=False)
+        bat_daily = _normalise_detections(bat_daily_raw, audio_enabled=False)
         newly_seen_bats: set[str] = set()
         for d in bat_recent:
             sp = d["species"]
@@ -828,6 +847,13 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._fire_detection_events(detections, newly_seen, prior_last_seen)
         if self._bat_support:
             self._fire_bat_events(bat_recent, newly_seen_bats, bat_events, prior_bat)
+        await self._async_fire_first_of_day(
+            daily_raw["detections"]
+            + (bat_daily_raw["detections"] if self._bat_support else []),
+            daily_count + (bat_daily if self._bat_support else []),
+            now,
+            audio_enabled,
+        )
 
         # Native per-period aggregates (activity / diversity / new-species /
         # history). Best-effort: a blip here leaves those sensors unknown rather
@@ -1071,6 +1097,114 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     quiet_minutes=int(quiet.total_seconds() // 60),
                 )
 
+    async def _async_fire_first_of_day(
+        self,
+        detections: list[dict[str, Any]],
+        records: list[dict[str, Any]],
+        now: datetime,
+        audio_enabled: bool = True,
+    ) -> None:
+        """Fire first_of_day for each species heard for the first time today.
+
+        ``detections`` holds the individual detections of the trailing 24 hours
+        (birds, plus bats with bat support) and ``records`` the matching
+        per-species records, used for the event payload. For each species the
+        earliest detection of today that clears the alert confidence gate is
+        the one announced, so a later doubtful detection doesn't hold it back.
+        "Today" is the station's local day (``station_tzinfo``), and the set of
+        species already announced resets when that date changes. The first
+        evaluation of a session is quiet when it has to start a new set (a
+        fresh install, or a restart onto a new day), so setup never announces a
+        burst of species heard earlier today. A restart later the same day
+        restores the saved set and carries on from there. If the resolved
+        station time zone changes after the first evaluation, today is recorded
+        again quietly instead of mistaking the shift for a midnight rollover.
+        """
+        tz = self.station_tzinfo
+        generation = self.station_timezone_generation
+        local_today = now.astimezone(tz).date().isoformat()
+
+        changed = False
+        quiet = False
+        zone_changed = (
+            self._first_of_day_tz_generation is not None
+            and generation != self._first_of_day_tz_generation
+            and self._first_of_day_primed
+        )
+        self._first_of_day_tz_generation = generation
+        if zone_changed:
+            quiet = True
+            self._seen_today = set()
+            self._seen_today_date = local_today
+            changed = True
+        elif self._seen_today_date != local_today:
+            quiet = not self._first_of_day_primed
+            self._seen_today = set()
+            self._seen_today_date = local_today
+            changed = True
+        self._first_of_day_primed = True
+
+        # Each species' detections today, oldest first, keyed by species name.
+        by_species: dict[str, list[tuple[datetime, dict[str, Any]]]] = {}
+        for item in detections:
+            if not isinstance(item, dict):
+                continue
+            sp = item.get("cn")
+            heard = _parse_dt(item.get("dt"))
+            if not sp or heard is None:
+                continue
+            if heard.astimezone(tz).date().isoformat() != local_today:
+                continue
+            by_species.setdefault(sp, []).append((heard, item))
+        meta = {r["species"]: r for r in records if r.get("species")}
+
+        candidates: list[tuple[datetime, str, dict[str, Any] | None]] = []
+        for sp, items in by_species.items():
+            if sp in self._seen_today:
+                continue
+            items.sort(key=lambda pair: pair[0])
+            if quiet:
+                candidates.append((items[0][0], sp, None))
+                continue
+            for heard, item in items:
+                if self._is_alertable(item):
+                    candidates.append((heard, sp, item))
+                    break
+
+        for _heard, sp, item in sorted(candidates, key=lambda c: c[0]):
+            self._seen_today.add(sp)
+            changed = True
+            if item is None:
+                continue
+            record = dict(meta.get(sp) or _normalise_detections(
+                {"detections": [item]}, audio_enabled
+            )[0])
+            # Describe the detection that was announced, not the newest one.
+            record["last_seen"] = item.get("dt")
+            record["confidence"] = item.get("confidence")
+            record["confidence_band"] = _confidence_band(item.get("confidence"))
+            record["audio_url"] = (
+                item.get("audio")
+                if audio_enabled and record.get("classification") != BAT
+                else None
+            )
+            self._fire_event(TRIGGER_FIRST_OF_DAY, record, local_date=local_today)
+
+        if changed:
+            await self._seen_today_store.async_save(
+                {"date": self._seen_today_date, "species": sorted(self._seen_today)}
+            )
+
+    def _is_alertable(self, record: dict[str, Any]) -> bool:
+        """Whether a detection clears the alert min-confidence gate."""
+        alert_min = self.config_entry.options.get(
+            CONF_ALERT_MIN_CONFIDENCE, DEFAULT_ALERT_MIN_CONFIDENCE
+        ) / 100.0
+        if alert_min <= 0:
+            return True
+        c = record.get("confidence")
+        return isinstance(c, (int, float)) and c >= alert_min
+
     def _update_last_by_class(self, events: list[dict[str, Any]]) -> bool:
         """Keep the newest bird and newest bat event, given candidates tagged
         with their classification. Returns whether either changed (→ persist)."""
@@ -1210,6 +1344,14 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         seven_day = await self._seven_day_store.async_load()
         events    = await self._events_store.async_load()
         by_class  = await self._by_class_store.async_load()
+        seen_today = await self._seen_today_store.async_load()
+        if (
+            isinstance(seen_today, dict)
+            and isinstance(seen_today.get("date"), str)
+            and isinstance(seen_today.get("species"), list)
+        ):
+            self._seen_today_date = seen_today["date"]
+            self._seen_today = {sp for sp in seen_today["species"] if isinstance(sp, str)}
         if isinstance(by_class, dict):
             for cls in (BIRD, BAT):
                 rec = by_class.get(cls)

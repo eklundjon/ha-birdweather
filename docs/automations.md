@@ -1,6 +1,6 @@
 # Automations
 
-The integration fires a Home Assistant event when it hears something worth knowing about, offers those events as device triggers in the automation editor, and comes with four blueprints that turn them into phone notifications or play the call on a speaker.
+The integration fires a Home Assistant event when it hears something worth knowing about, offers those events as device triggers in the automation editor, and comes with five blueprints that turn them into phone notifications or play the call on a speaker.
 
 ## Device triggers
 
@@ -10,6 +10,7 @@ Every BirdWeather device offers these triggers under **Settings → Automations 
 | --- | --- |
 | **New species detected** | A species is heard at this station for the first time ever. |
 | **Unusual visitor detected** | A species the station already knows comes back after a long absence: 30 days unheard by default (see [the threshold](#tuning-the-unusual-visitor-threshold)). |
+| **First detection of the day** | A species is heard for the first time today, where "today" is the station's own local day (see [First detection of the day](#first-detection-of-the-day)). Fires once per species per day. |
 | **Bat activity started** | Only with [bat support](bats.md) on. Bats are heard after at least 60 minutes without one. |
 | **Watched species detected** | A species you chose to watch is heard. Pick the species in **Settings → Devices & Services → BirdWeather → Configure**, from a list of ones your station has heard, or in a free-text box for ones it hasn't yet. |
 
@@ -17,11 +18,12 @@ Pick the station and the trigger, then add whatever actions you like. Your actio
 
 ## Blueprints
 
-There are four blueprints to start from, three phone notifications (one for each device trigger) and one for a speaker:
+There are five blueprints to start from, four phone notifications (one for each species trigger) and one for a speaker:
 
 - **BirdWeather: New species notification** (`new_species`). A notification with the bird's photo, the station's lifetime species count, and buttons that open eBird and Wikipedia.
 - **BirdWeather: Unusual visitor notification** (`unusual_visitor`). A notification that attaches the recording when audio is turned on and the detection has a soundscape, and the photo otherwise.
 - **BirdWeather: Watched species notification** (`watched_species`). A notification with the bird's photo, for the species you've chosen in the integration's options.
+- **BirdWeather: First of the day notification** (`first_of_day`). A notification with the bird's photo the first time each species is heard each day. On a busy station that can be a lot of notifications, so you may prefer to point it at a quiet device.
 - **BirdWeather: Play the call on a media player.** Plays the detection's recording on a speaker or display. You choose which trigger starts it.
 
 Each asks which BirdWeather station to use, and either a phone (a mobile-app device) to notify or a media player to play on. The titles and messages can be changed.
@@ -39,6 +41,7 @@ Home Assistant doesn't install blueprints with an integration. It imports them f
 | BirdWeather: New species notification | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Feklundjon%2Fha-birdweather%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fbirdweather%2Fnew_species_notification.yaml) |
 | BirdWeather: Unusual visitor notification | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Feklundjon%2Fha-birdweather%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fbirdweather%2Funusual_visitor_notification.yaml) |
 | BirdWeather: Watched species notification | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Feklundjon%2Fha-birdweather%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fbirdweather%2Fwatched_species_notification.yaml) |
+| BirdWeather: First of the day notification | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Feklundjon%2Fha-birdweather%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fbirdweather%2Ffirst_of_day_notification.yaml) |
 | BirdWeather: Play the call on a media player | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Feklundjon%2Fha-birdweather%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fbirdweather%2Fplay_call_on_media_player.yaml) |
 
 To do it by hand, go to **Settings → Automations & scenes → Blueprints → Import blueprint** and paste the blueprint's URL:
@@ -47,6 +50,7 @@ To do it by hand, go to **Settings → Automations & scenes → Blueprints → I
 https://github.com/eklundjon/ha-birdweather/blob/main/blueprints/automation/birdweather/new_species_notification.yaml
 https://github.com/eklundjon/ha-birdweather/blob/main/blueprints/automation/birdweather/unusual_visitor_notification.yaml
 https://github.com/eklundjon/ha-birdweather/blob/main/blueprints/automation/birdweather/watched_species_notification.yaml
+https://github.com/eklundjon/ha-birdweather/blob/main/blueprints/automation/birdweather/first_of_day_notification.yaml
 https://github.com/eklundjon/ha-birdweather/blob/main/blueprints/automation/birdweather/play_call_on_media_player.yaml
 ```
 
@@ -62,7 +66,7 @@ The event data:
 
 | Field | Description |
 | --- | --- |
-| `type` | `new_species`, `unusual_visitor`, `watched_species` or `bat_activity` |
+| `type` | `new_species`, `unusual_visitor`, `watched_species`, `first_of_day` or `bat_activity` |
 | `classification` | `bird` or `bat`. Bats only appear with [bat support](bats.md) on. |
 | `device_id` | The station's device ID in Home Assistant (what the device trigger filters on) |
 | `station_id` | The BirdWeather station ID |
@@ -76,7 +80,7 @@ The event data:
 | `confidence` | The detection's confidence, from 0 to 1 |
 | `confidence_band` | `low`, `medium` or `high` |
 | `last_seen` | When this detection happened |
-| `count` | How many times this species was heard in the recent window (1 hour). For `bat_activity`, how many bat detections there have been since the previous one. |
+| `count` | How many times this species was heard in the recent window (1 hour). For `first_of_day`, how many times in the last 24 hours. For `bat_activity`, how many bat detections there have been since the previous one. |
 | `ebird_url` | eBird species page |
 | `wikipedia_url` | Wikipedia article |
 | `allaboutbirds_url` | All About Birds species guide |
@@ -88,6 +92,7 @@ The event data:
 | `lifetime_species_count` | `new_species` only. How many different species the station has ever heard, including this one. For a bat, how many bat species. |
 | `behavior`, `behavior_code`, `behavior_confidence` | Bats only. What BirdWeather says the bat was doing (for example "Search/Clutter", `bat_search_clutter`) and how sure it is. `null` for birds. |
 | `quiet_minutes` | `bat_activity` only. Minutes since the previous bat. |
+| `local_date` | `first_of_day` only. The station's local date (`YYYY-MM-DD`) the detection counts for. |
 
 In templates, these are `trigger.event.data.<field>`, for example `{{ trigger.event.data.species }}`.
 
@@ -96,6 +101,18 @@ In templates, these are `trigger.event.data.<field>`, for example `{{ trigger.ev
 `unusual_visitor` fires when a species the station knows comes back after at least *N* days unheard. *N* is 30 days by default, and you can change it for each station in **Settings → Devices & Services → BirdWeather → Configure → Unusual visitor: days unheard**.
 
 It's based on the integration's saved record of when each species was last heard, so it measures the real gap since the bird was last heard. That doesn't depend on the rarity baseline, which makes it more reliable for alerts than rarity on its own.
+
+## First detection of the day
+
+`first_of_day` fires the first time each species is heard on the station's local day, and then not again until the next one. A robin heard at 6:10, 6:12 and 9:40 fires once, at 6:10 (on the poll that finds it), and fires again the next morning.
+
+- **The day is the station's.** The integration asks BirdWeather for the station's time zone and starts a new day at that zone's midnight, so a station in Chicago starts a new day at midnight Chicago time, not UTC. If BirdWeather doesn't have a zone for the station, or it can't be reached yet, Home Assistant's own time zone is used until it is known.
+- **Birds and bats.** With [bat support](bats.md) on, bats fire it too, with `classification: bat`.
+- **Confidence.** It follows [Only alert above confidence](#only-alerting-on-confident-detections). A detection below the bar doesn't use up the species' first of the day, so a more confident detection later the same day can still fire it. It looks at each of the species' detections today and announces the earliest one that clears the bar, so a confident detection followed by a doubtful one still fires, with the confident detection's time and confidence.
+- **It survives restarts.** The species already announced today are saved (see [architecture.md](architecture.md#3-saved-to-disk-storage-eight-files-per-station)), so restarting Home Assistant mid-day doesn't announce them again. A species that was first heard while Home Assistant was down is announced on the first poll after it comes back.
+- **Setup and a new day after downtime are silent.** The first poll on a new install, or after a restart that lands on a different day than the saved list, records what has already been heard today without firing, rather than announcing a burst of birds that were heard hours ago.
+
+It checks the last 24 hours of detections, so it reports a first detection on the poll after it happens, within your poll interval.
 
 ## Only alerting on confident detections
 
@@ -106,5 +123,6 @@ A separate option, **Only alert above confidence**, stops the triggers from firi
 The events are designed not to flood you:
 
 - **A new install is silent.** Setup fills in the station's species history from everything BirdWeather has ever recorded for it, so getting started doesn't send a burst of `new_species` events for birds the station already knew, and a bird heard before the install doesn't count as new when it next appears. If BirdWeather can't be reached for that history during setup, the integration falls back to the last 24 hours and asks again on the next poll.
+- **`first_of_day` announces each species once a day.** Its list of species already announced is saved, so a restart mid-day doesn't repeat them. See [First detection of the day](#first-detection-of-the-day).
 - **Restarts are silent for `unusual_visitor` and `watched_species`.** The first poll after a restart only records what's currently around. It won't fire for every long-absent or watched bird already in the window.
 - **A bird that hangs around fires once.** A species heard across several polls fires on the poll where it first shows up in the recent window, not on every poll.
