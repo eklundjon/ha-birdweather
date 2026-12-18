@@ -167,6 +167,50 @@ async def test_failed_history_fetch_keeps_the_24h_seed_and_retries() -> None:
     assert client.get_known_species.await_count == 2
 
 
+class _MemoryStore:
+    """A Store that keeps what was saved, so a restart can load it back."""
+
+    def __init__(self, data=None) -> None:
+        self.data = data
+
+    async def async_load(self):
+        return self.data
+
+    async def async_save(self, data) -> None:
+        self.data = data
+
+
+async def test_history_retry_leaves_recent_species_to_the_live_check(
+    hass: HomeAssistant,
+) -> None:
+    """History fails on poll 1. By poll 2 a species new since poll 1 is in the
+    recent window and in the all-time history; it must still fire new_species."""
+    _register_device(hass)
+    events = _capture(hass)
+    client = make_client(
+        baseline=_BASELINE,
+        detections=_feed(_ROBIN_30M),
+        known_species=["American Robin", "Barred Owl"],
+    )
+    client.get_known_species.side_effect = BirdWeatherError("boom")
+    coord = make_coordinator(hass=hass, client=client)
+    await coord._async_update_data()
+    await hass.async_block_till_done()
+    assert events == []
+
+    # The owl is heard for the first time, and the history request now works.
+    client.get_known_species.side_effect = None
+    client.get_raw_detections.return_value = _feed(_ROBIN_30M, _OWL_5M)
+    await coord._async_update_data()
+    await hass.async_block_till_done()
+
+    assert [(e.data["type"], e.data["species"]) for e in events] == [
+        ("new_species", "Barred Owl")
+    ]
+    assert coord._seen_species["Barred Owl"] != ""
+    assert coord._history_pending is False
+
+
 # ---- existing logs are left alone ------------------------------------------- #
 
 
@@ -273,3 +317,68 @@ async def test_watched_list_shows_no_date_for_historical_species() -> None:
     watched = coord._build_watched()
     assert [(w["species"], w["first_seen"]) for w in watched] == [("Barred Owl", None)]
 
+
+async def test_restart_before_history_succeeds_retries_the_history(
+    hass: HomeAssistant,
+) -> None:
+    """History fails on poll 1, then Home Assistant restarts with the saved
+    24-hour log. The next poll still fetches the history."""
+    seen_store = _MemoryStore()
+    meta_store = _MemoryStore()
+    client = make_client(
+        baseline=_BASELINE, detections=_feed(_ROBIN_30M), known_species=["Barred Owl"]
+    )
+    client.get_known_species.side_effect = BirdWeatherError("boom")
+    coord = make_coordinator(
+        hass=hass, client=client, _store=seen_store, _meta_store=meta_store
+    )
+    await coord._async_update_data()
+    assert set(seen_store.data) == {"American Robin"}
+    assert meta_store.data["history_seeded"] is False
+
+    # Restart: a new coordinator loads the saved stores.
+    client2 = make_client(
+        baseline=_BASELINE, detections=_feed(_ROBIN_30M), known_species=["Barred Owl"]
+    )
+    restarted = make_coordinator(
+        hass=hass,
+        client=client2,
+        _store=_MemoryStore(seen_store.data),
+        _meta_store=_MemoryStore(dict(meta_store.data)),
+    )
+    await restarted._load_stores()
+    assert restarted._history_pending is True
+
+    await restarted._async_update_data()
+
+    client2.get_known_species.assert_awaited_once()
+    assert restarted._seen_species["Barred Owl"] == ""
+    assert restarted._history_pending is False
+    assert restarted._meta_store.data["history_seeded"] is True
+
+
+async def test_restart_after_history_succeeds_does_not_refetch(
+    hass: HomeAssistant,
+) -> None:
+    seen_store = _MemoryStore()
+    meta_store = _MemoryStore()
+    coord = make_coordinator(
+        hass=hass,
+        client=make_client(baseline=_BASELINE, known_species=["Barred Owl"]),
+        _store=seen_store,
+        _meta_store=meta_store,
+    )
+    await coord._async_update_data()
+    assert meta_store.data["history_seeded"] is True
+
+    client2 = make_client(baseline=_BASELINE, known_species=["Barred Owl"])
+    restarted = make_coordinator(
+        hass=hass,
+        client=client2,
+        _store=_MemoryStore(seen_store.data),
+        _meta_store=_MemoryStore(meta_store.data),
+    )
+    await restarted._load_stores()
+    await restarted._async_update_data()
+
+    client2.get_known_species.assert_not_awaited()

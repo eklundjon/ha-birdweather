@@ -340,6 +340,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "image_attr": self._image_attr,
             "links": self._links_cache,
             "bats": self._bats,
+            # Whether the station's full species history has been folded into
+            # the first-heard log. Kept apart from the log itself, which is
+            # non-empty after the 24-hour seed even if the history failed.
+            "history_seeded": not self._history_pending,
         })
 
     @staticmethod
@@ -567,11 +571,13 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._seen_species[sp] = bat_first_seen.get(sp) or ts or today.isoformat()
                 seen_dirty = True
 
-        # Fresh install: also fold in every species the station has ever heard,
-        # not just the last 24 hours, so a bird heard last month doesn't fire
-        # new_species when it next appears. The 24h pass above has already
-        # recorded real first-heard times; history only adds the rest, with no
-        # date. Best-effort: on failure the 24h seed stands and it's retried.
+        # Until the history is folded in: also fold in every species the station
+        # has ever heard, not just the last 24 hours, so a bird heard last month
+        # doesn't fire new_species when it next appears. The 24h pass above has
+        # already recorded real first-heard times; history only adds the rest,
+        # with no date. Best-effort: on failure the 24h seed stands and it's
+        # retried.
+        history_attempted = self._history_pending
         if self._history_pending:
             try:
                 known = await self._client.get_known_species(self.station_id, today=today)
@@ -579,10 +585,27 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.warning("Could not fetch the station's species history: %s", err)
             else:
                 self._history_pending = False
+                # A retry can land after new species have turned up in this
+                # poll's recent window; they are already in the all-time list.
+                # Leave them for the live check below, so they still fire
+                # new_species and get a real first-heard time.
+                recent_names = {d["species"] for d in detections}
+                recent_names.update(
+                    d["species"]
+                    for d in _normalise_detections(bat_recent_raw, audio_enabled=False)
+                    if d.get("species")
+                )
                 for sp in known:
+                    if sp in recent_names:
+                        continue
                     if sp not in self._seen_species:
                         self._seen_species[sp] = ""
                         seen_dirty = True
+
+        # Persist the outcome of a history attempt (folded in, or still to
+        # retry) with the rest of species_meta, saved later in this poll.
+        if history_attempted:
+            meta_dirty = True
 
         if last_seen_dirty:
             await self._last_seen_store.async_save(self._last_seen)
@@ -1037,8 +1060,6 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._last_by_class[cls] = rec
 
         self._seen_species   = seen      if isinstance(seen, dict)      else {}
-        # A saved log means the station's history was seeded on an earlier run.
-        self._history_pending = not self._seen_species
         self._last_seen      = last_seen if isinstance(last_seen, dict) else {}
         self._baseline_items   = yearly    if isinstance(yearly, list)    else []
         self._baseline_available = isinstance(yearly, list)
@@ -1067,6 +1088,16 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._image_attr  = _d("image_attr")
         self._links_cache = _d("links")
         self._bats        = _d("bats")
+
+        # Whether the history has been folded in is a persisted flag. Stores
+        # written before the flag existed don't have it: a saved log then
+        # means an existing install, which is left alone, and no log means a
+        # fresh install.
+        seeded = meta.get("history_seeded")
+        if isinstance(seeded, bool):
+            self._history_pending = not seeded
+        else:
+            self._history_pending = not self._seen_species
 
         if migrated:
             await self._save_meta()
