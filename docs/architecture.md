@@ -17,6 +17,7 @@ graph TB
     subgraph Runtime
         Coord["coordinator.py<br/>BirdWeatherCoordinator (orchestration)"]
         Client["client.py<br/>BirdWeatherClient (all GraphQL)"]
+        Realtime["realtime.py<br/>live-detection WebSocket"]
         Normalize["normalize.py<br/>parse / score / link helpers"]
         Stats["statistics.py<br/>long-term-statistics backfill"]
         Const["const.py<br/>conf keys + tuning constants"]
@@ -29,6 +30,7 @@ graph TB
     end
     subgraph External
         API["app.birdweather.com/graphql"]
+        Cable["cable.birdweather.com/cable<br/>(ActionCable WebSocket)"]
         HAStore["HA .storage/<br/>8 JSON files"]
     end
 
@@ -36,6 +38,9 @@ graph TB
     InitMod -- "registers" --> Cards
     InitMod -- "constructs" --> Coord
     Coord -- "fetches via" --> Client
+    Coord -- "starts and stops" --> Realtime
+    Realtime -- "pushed detections" --> Coord
+    Realtime -- "newDetection subscription" --> Cable
     Coord -- "transforms with" --> Normalize
     Coord -- "backfills via" --> Stats
     Coord -- "reads constants" --> Const
@@ -65,6 +70,7 @@ custom_components/birdweather/
 ├── legacy_card_loader.py # removes the /local card loader that 0.6.0 and 0.7.0 installed
 ├── manifest.json         # the integration's manifest; its version is bumped by hand to release
 ├── normalize.py          # parsing, rarity and notability scoring, link URLs (no HA state)
+├── realtime.py           # BirdWeatherRealtime: the live-detection WebSocket (no HA state)
 ├── statistics.py         # loads the daily history into HA's long-term statistics
 ├── sensor.py             # the sensors, plus the PUC hardware sensors when the station has them
 ├── strings.json          # display names and UI text
@@ -82,6 +88,7 @@ custom_components/birdweather/
 
 - **`client.py`**: `BirdWeatherClient` holds every GraphQL query (discovery, the poll queries and the daily-history query), so all network access is in one place, and it's tested against a fake session.
 - **`normalize.py`**: plain functions for parsing times, the confidence band, time-window filters, turning detections into one record per species, scoring rank, rarity and notability, and building the reference links. Nothing here touches the coordinator or Home Assistant.
+- **`realtime.py`**: the WebSocket client for pushed detections. It speaks ActionCable, filters to the station, reconnects with backoff, and hands each detection to a callback. It never touches Home Assistant, and it is run as a background task of the config entry by the coordinator. See [api.md](api.md#live-detections-websocket).
 - **`statistics.py`**: loads the daily history into long-term statistics. It imports the recorder only when it runs. The coordinator calls it through a small wrapper.
 
 The sensors only read `self.coordinator.data`. They never call the API or keep their own state, and both platforms share their device info through `entity.py`. The config flow checks a station and saves it; it never talks to the coordinator.
@@ -96,6 +103,12 @@ The poll runs one step at a time (no `asyncio.gather`), which keeps the order of
 - on a fresh install, the 24-hour list and then the station's full species history fill in `seen_species` before the recent window is checked for new species. The history comes from one `get_known_species` request, made until `history_seeded` is saved in `species_meta` (and retried on the next poll if it fails, even across a restart), so a bird the station heard last month isn't announced as new the first time it turns up after setup
 - `first_of_day` is evaluated after the other events, from the 24-hour list, against the station's local date, using the station time zone the coordinator has already resolved (`station_tzinfo`)
 - notability is scored last, so its recency part sees the whole 24-hour list
+
+### Live detections and the poll
+
+Pushed detections don't take a second path through the code. A push is converted to the same raw shape the poll produces (`raw_detection_from_node` in `client.py`), de-duplicated by detection ID against `_known_ids`, merged straight into the coordinator's in-memory 24-hour window (`_detection_window` for birds, `_bat_window` for bats, with unconfirmed IDs tracked in `_pushed_ids`), and a short-debounced refresh is requested (`LIVE_REFRESH_COOLDOWN`, 3 s).
+
+Inside `_async_update_data`, API calls are gated on the age of the cached feeds (`_last_poll_at` vs. `update_interval`) and `_catchup_pending`. Within a scan interval, a push-triggered refresh makes zero API calls and rebuilds through the exact same pipeline from the cached windows, overview and hardware sensors. Once the cache reaches the scan interval (or after a reconnect catch-up), the refresh polls the API, reconciles any unconfirmed pushes (`_reconcile_window`), and updates the cached feeds.
 
 ### Why everything funnels through one dict
 
@@ -158,8 +171,9 @@ sequenceDiagram
     Coord->>Coord: _async_setup (load 7 stores) + first poll
     Init->>HA: entry.add_update_listener(_async_options_updated)
     Init->>HA: forward to sensor + binary_sensor platforms
+    Init->>Coord: async_start_realtime()  # background task, if live detections are on
 
-    loop Every poll interval
+    loop Every poll interval (API) and on pushed detections (cache rebuild, 3 s debounce)
         HA->>Coord: _async_update_data()
         Coord->>Sensor: data dict ready
     end
@@ -168,7 +182,8 @@ sequenceDiagram
     HA->>Init: options updated -> async_reload(entry)
 
     Note over HA: Integration removed
-    HA->>Init: async_unload_entry -> async_remove_entry (delete .storage)
+    HA->>Init: async_unload_entry (the coordinator's shutdown also stops the live socket)
+    HA->>Init: async_remove_entry (delete .storage)
 ```
 
 ### Minimum HA version
@@ -219,5 +234,6 @@ The coordinator fires one event, `birdweather_event`, for detections worth knowi
 - **`_unrecorded_attributes = {"detections"}` on every sensor.** The lists can be 50 or more records with details, and recording them on every state change would bloat the recorder database. They stay on the live state for the cards.
 - **`last_detection` is saved; `notable_species` empties out.** `last_detection` comes from a saved list of recent detections, so it survives restarts and outages. `notable_species` only covers the live 24 hours and goes to `unknown` when nothing is heard, which makes it a deliberate sign that the station has gone quiet.
 - **Real counts, not the feed.** The volume, diversity and new-species sensors use BirdWeather's own totals for each period. The detection feed is a sample ordered by time, and counting from it would skew the numbers.
+- **Push is an accelerator, not a second source of truth.** A pushed detection folds into the in-memory window and rebuilds sensors from cached feeds without making extra API calls. The regular poll still supplies counts, history and everything else, so the socket going down, or being left off, changes how fast data arrives and nothing else.
 - **Options reload the entry, not just refresh it.** Some settings (the poll interval) are read once when the coordinator is created, so a refresh alone wouldn't pick them up.
 - **Cards read state, not the coordinator.** A card's YAML works on any Home Assistant instance that has the sensors.

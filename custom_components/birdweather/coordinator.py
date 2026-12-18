@@ -1,21 +1,32 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
+from collections import OrderedDict
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .client import API_BATS, API_BIRDS, BAT, BIRD, BirdWeatherClient, BirdWeatherError
+from .client import (
+    API_BATS,
+    API_BIRDS,
+    BAT,
+    BIRD,
+    BirdWeatherClient,
+    BirdWeatherError,
+    raw_detection_from_node,
+)
 from .const import (
     ACTIVITY_BASELINE_DAYS,
     BAT_ACTIVITY_QUIET_MINUTES,
@@ -28,6 +39,7 @@ from .const import (
     CONF_NEW_SPECIES_WINDOW_DAYS,
     CONF_NOTABLE_RARITY_WEIGHT,
     CONF_RARITY_PERIOD_MONTHS,
+    CONF_REALTIME_ENABLED,
     CONF_RECENT_WINDOW_HOURS,
     CONF_SCAN_INTERVAL,
     CONF_STATION_ID,
@@ -41,12 +53,16 @@ from .const import (
     DEFAULT_BAT_SUPPORT,
     DEFAULT_FEED_MIN_CONFIDENCE,
     DEFAULT_NOTABLE_RARITY_WEIGHT,
+    DEFAULT_REALTIME_ENABLED,
     DEFAULT_SCAN_INTERVAL,
     DETECTION_SAFETY_LIMIT,
     DIEL_WINDOW_DAYS,
     DOMAIN,
     EVENT_BIRDWEATHER,
+    KNOWN_DETECTION_IDS_LIMIT,
     LAST_DETECTION_EVENT_LIMIT,
+    LIVE_DETECTION_LIMIT,
+    LIVE_REFRESH_COOLDOWN,
     NEW_SPECIES_HISTORY_LIMIT,
     NEW_SPECIES_WINDOW_DAYS,
     NOTABILITY_WINDOW_HOURS,
@@ -77,6 +93,7 @@ from .normalize import (
     _ranked,
     _wikipedia_url,
 )
+from .realtime import BirdWeatherRealtime
 from .statistics import async_import_history_statistics
 
 _LOGGER = logging.getLogger(__name__)
@@ -185,6 +202,14 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN} {station_id}",
             config_entry=entry,
             update_interval=timedelta(minutes=scan_minutes),
+            # Live pushes ask for a refresh through this debouncer: the first
+            # runs at once, the rest are batched (see LIVE_REFRESH_COOLDOWN).
+            request_refresh_debouncer=Debouncer(
+                hass,
+                _LOGGER,
+                cooldown=LIVE_REFRESH_COOLDOWN,
+                immediate=True,
+            ),
         )
         self.station_id = station_id
         self.device_name = entry.data.get(CONF_STATION_NAME, "BirdWeather Station")
@@ -308,6 +333,25 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # change of resolved zone can be noticed.
         self._first_of_day_tz_generation: int | None = None
 
+        # Live detections (realtime.py). The socket runs in a background task of
+        # the entry. _known_ids holds recently seen detection ids (polled or
+        # pushed), newest last, so a repeat push is ignored. Pushed detections
+        # merge straight into _detection_window (birds) and _bat_window (bats),
+        # with _pushed_ids tracking the ones no API poll has confirmed yet.
+        self._realtime: BirdWeatherRealtime | None = None
+        self._realtime_task: asyncio.Task[None] | None = None
+        self._realtime_was_down = False
+        self._known_ids: OrderedDict[str, None] = OrderedDict()
+        self._pushed_ids: OrderedDict[str, None] = OrderedDict()
+        # Cached feeds and aggregates from the last API poll, so push-triggered
+        # refreshes rebuild from memory until the scan interval elapses or a
+        # reconnect catch-up is pending.
+        self._bat_window: list[dict[str, Any]] = []
+        self._cached_overview: dict[str, Any] = {}
+        self._cached_sensors: dict[str, Any] = {}
+        self._last_poll_at: datetime | None = None
+        self._catchup_pending = False
+
     # ------------------------------------------------------------------
     # DataUpdateCoordinator interface
     # ------------------------------------------------------------------
@@ -353,38 +397,28 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         confidence filter.
 
         The first poll after start-up fetches the whole window. Later polls
-        page newest-first only until a page holds a detection already in the
-        cached window, merge the new detections in (by detection ID) and drop
-        those older than 24 hours. When no overlap turns up, the pages already
-        fetched cover the whole window (or hit the safety limit), so they
-        replace the cache.
+        page newest-first only until a page holds a detection already confirmed
+        by a previous poll, merge the new detections in (by detection ID),
+        reconcile any unconfirmed live pushes, and drop detections older than
+        24 hours. When no overlap turns up, the pages already fetched cover the
+        whole window (or hit the safety limit), so they replace the polled part
+        of the cache.
         """
         cached = self._detection_window
-        known_ids = {
-            str(d["id"]) for d in cached or [] if d.get("id") is not None
+        polled_known_ids = {
+            str(d["id"])
+            for d in cached or []
+            if d.get("id") is not None and str(d["id"]) not in self._pushed_ids
         }
         raw = await self._client.get_raw_detections(
             self.station_id,
             first=DETECTION_SAFETY_LIMIT,
             classifications=[API_BIRDS],
             period={"count": DAILY_WINDOW_HOURS, "unit": "hour"},
-            stop_at_ids=known_ids or None,
+            stop_at_ids=polled_known_ids or None,
         )
         fetched = list(raw.get("detections") or [])
-        overlapped = cached is not None and bool(raw.get("overlapped"))
-        if overlapped:
-            merged: list[dict[str, Any]] = []
-            seen: set[str] = set()
-            for item in [*fetched, *cached]:
-                det_id = item.get("id")
-                if det_id is not None:
-                    if str(det_id) in seen:
-                        continue
-                    seen.add(str(det_id))
-                merged.append(item)
-            window = merged
-        else:
-            window = fetched
+        overlapped = bool(polled_known_ids) and bool(raw.get("overlapped"))
         now = datetime.now(UTC)
         threshold = now - timedelta(hours=DAILY_WINDOW_HOURS)
         if not overlapped:
@@ -405,13 +439,11 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # The missing tail of the truncated fetch has aged out.
             self._detections_truncated_before = None
         self._note_truncation(self._detections_truncated_before is not None)
-        window = [
-            item
-            for item in window
-            if (dt := _parse_dt(item.get("dt"))) is None or dt >= threshold
-        ]
+        window = self._reconcile_window(
+            fetched, cached, overlapped=overlapped, now=now, bat=False
+        )
         self._detection_window = window
-        return {"detections": list(window)}
+        return {"detections": [dict(d) for d in window]}
 
     def _note_truncation(self, truncated: bool) -> None:
         """Record whether the 24h window is missing its oldest detections,
@@ -458,6 +490,262 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "%s hears bats, so bat support is now on; turn it off with "
                 "Reconfigure if you don't want it",
                 self.device_name,
+            )
+
+    # ------------------------------------------------------------------
+    # Live detections (push), on top of the poll
+    # ------------------------------------------------------------------
+
+    @property
+    def realtime_enabled(self) -> bool:
+        return self.config_entry.options.get(
+            CONF_REALTIME_ENABLED, DEFAULT_REALTIME_ENABLED
+        )
+
+    @property
+    def realtime_connected(self) -> bool:
+        """Whether the live subscription is up right now."""
+        return self._realtime is not None and self._realtime.connected
+
+    async def async_start_realtime(self) -> None:
+        """Start the live-detection socket, unless the option is off.
+
+        Called once after the first refresh. The socket runs in a background task
+        of the config entry (cancelled with it) and never affects setup: if it
+        can't connect it keeps retrying quietly while the poll does the work.
+        """
+        if not self.realtime_enabled or self._realtime is not None:
+            return
+        self._realtime = BirdWeatherRealtime(
+            self._session,
+            self.station_id,
+            self._on_live_detection,
+            self._on_realtime_connection,
+        )
+        self._realtime_task = self.config_entry.async_create_background_task(
+            self.hass, self._realtime.run(), f"{DOMAIN} {self.station_id} live detections"
+        )
+
+    async def async_shutdown(self) -> None:
+        """Stop the live socket too, then the coordinator."""
+        task, self._realtime_task = self._realtime_task, None
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.wait({task})
+        await super().async_shutdown()
+
+    def _remember_ids(self, ids: Any) -> None:
+        for detection_id in ids:
+            if detection_id:
+                self._known_ids[detection_id] = None
+                self._known_ids.move_to_end(detection_id)
+        while len(self._known_ids) > KNOWN_DETECTION_IDS_LIMIT:
+            self._known_ids.popitem(last=False)
+
+    def _should_poll(self, now: datetime) -> bool:
+        """Whether this refresh should hit the BirdWeather API.
+
+        When live detections are on, push-triggered refreshes rebuild from the
+        cached feeds in memory until the cache is as old as the scan interval
+        or a reconnect catch-up is pending. Gating on cache age ensures a busy
+        station still polls on schedule even though each refresh reschedules
+        the coordinator's periodic timer.
+        """
+        if not self.realtime_enabled or self._last_poll_at is None or self._catchup_pending:
+            return True
+        interval = self.update_interval
+        if interval is None:
+            return True
+        age = now - self._last_poll_at
+        return age < timedelta(0) or age >= interval
+
+    def _add_pushed_detection(self, raw: dict[str, Any]) -> None:
+        """Merge a pushed detection into the in-memory bird or bat window."""
+        detection_id = str(raw["id"])
+        self._pushed_ids[detection_id] = None
+        self._pushed_ids.move_to_end(detection_id)
+        while len(self._pushed_ids) > LIVE_DETECTION_LIMIT:
+            evicted_id, _ = self._pushed_ids.popitem(last=False)
+            if self._detection_window is not None:
+                self._detection_window = [
+                    d for d in self._detection_window if str(d.get("id")) != evicted_id
+                ]
+            self._bat_window = [
+                d for d in self._bat_window if str(d.get("id")) != evicted_id
+            ]
+        if raw.get("classification") == BAT:
+            self._bat_window.append(raw)
+            self._bat_window.sort(
+                key=lambda d: _parse_dt(d.get("dt")) or datetime.min.replace(tzinfo=UTC),
+                reverse=True,
+            )
+        else:
+            if self._detection_window is None:
+                self._detection_window = [raw]
+            else:
+                self._detection_window.append(raw)
+                self._detection_window.sort(
+                    key=lambda d: _parse_dt(d.get("dt")) or datetime.min.replace(tzinfo=UTC),
+                    reverse=True,
+                )
+
+    def _reconcile_window(
+        self,
+        fetched: list[dict[str, Any]],
+        cached: list[dict[str, Any]] | None,
+        *,
+        overlapped: bool,
+        now: datetime,
+        bat: bool,
+    ) -> list[dict[str, Any]]:
+        """Combine freshly polled detections with the cached window and any
+        unconfirmed live pushes.
+
+        Records polled ids so a later push of one is ignored. An unconfirmed
+        push is dropped once the poll lists it, once it is undated or older
+        than the daily window, or once the poll has moved past it (the feed
+        now holds something newer without it).
+        """
+        cutoff = now - timedelta(hours=DAILY_WINDOW_HOURS)
+        fetched_ids = {str(d["id"]) for d in fetched if d.get("id") is not None}
+        self._remember_ids(fetched_ids)
+
+        kept_polled: list[dict[str, Any]] = []
+        if overlapped and cached:
+            for item in cached:
+                det_id = item.get("id")
+                key = str(det_id) if det_id is not None else None
+                if key is not None and (key in self._pushed_ids or key in fetched_ids):
+                    continue
+                kept_polled.append(item)
+
+        newest_polled = max(
+            (t for d in (*fetched, *kept_polled) if (t := _parse_dt(d.get("dt")))),
+            default=None,
+        )
+
+        kept_pushes: list[dict[str, Any]] = []
+        for item in cached or []:
+            det_id = item.get("id")
+            key = str(det_id) if det_id is not None else None
+            if key is None or key not in self._pushed_ids:
+                continue
+            seen_at = _parse_dt(item.get("dt"))
+            if (
+                key in fetched_ids
+                or seen_at is None
+                or seen_at < cutoff
+                or (newest_polled is not None and seen_at <= newest_polled)
+                or (bat and not self._bat_support)
+            ):
+                self._pushed_ids.pop(key, None)
+                continue
+            kept_pushes.append(item)
+
+        merged: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in [*kept_pushes, *fetched, *kept_polled]:
+            det_id = item.get("id")
+            if det_id is not None:
+                key = str(det_id)
+                if key in seen:
+                    continue
+                seen.add(key)
+            merged.append(item)
+
+        if kept_pushes:
+            merged.sort(
+                key=lambda d: _parse_dt(d.get("dt")) or datetime.min.replace(tzinfo=UTC),
+                reverse=True,
+            )
+
+        if not bat:
+            merged = [
+                item
+                for item in merged
+                if (dt := _parse_dt(item.get("dt"))) is None or dt >= cutoff
+            ]
+        return merged
+
+    def _cached_bird_window(self, now: datetime) -> dict[str, Any]:
+        """Return a trimmed copy of the in-memory bird window without polling."""
+        cutoff = now - timedelta(hours=DAILY_WINDOW_HOURS)
+        if (
+            self._detections_truncated_before is not None
+            and cutoff >= self._detections_truncated_before
+        ):
+            self._detections_truncated_before = None
+        self._note_truncation(self._detections_truncated_before is not None)
+        kept: list[dict[str, Any]] = []
+        for item in self._detection_window or []:
+            det_id = item.get("id")
+            key = str(det_id) if det_id is not None else None
+            dt = _parse_dt(item.get("dt"))
+            if key is not None and key in self._pushed_ids:
+                if dt is None or dt < cutoff:
+                    self._pushed_ids.pop(key, None)
+                    continue
+            elif dt is not None and dt < cutoff:
+                continue
+            kept.append(item)
+        if self._detection_window is not None:
+            self._detection_window = kept
+        return {"detections": [dict(d) for d in kept]}
+
+    def _cached_bat_window(self, now: datetime) -> dict[str, Any]:
+        """Return a trimmed copy of the in-memory bat window without polling."""
+        if not self._bat_support:
+            for item in self._bat_window:
+                if item.get("id") is not None:
+                    self._pushed_ids.pop(str(item["id"]), None)
+            self._bat_window = []
+            return {"detections": []}
+        cutoff = now - timedelta(hours=DAILY_WINDOW_HOURS)
+        kept: list[dict[str, Any]] = []
+        for item in self._bat_window:
+            det_id = item.get("id")
+            key = str(det_id) if det_id is not None else None
+            if key is not None and key in self._pushed_ids:
+                dt = _parse_dt(item.get("dt"))
+                if dt is None or dt < cutoff:
+                    self._pushed_ids.pop(key, None)
+                    continue
+            kept.append(item)
+        self._bat_window = kept
+        return {"detections": [dict(d) for d in kept]}
+
+    @callback
+    def _on_live_detection(self, node: dict[str, Any]) -> None:
+        """A detection arrived over the socket: fold it into the in-memory
+        window and request a debounced rebuild.
+
+        A detection the poll or an earlier push already delivered is ignored, and
+        so is a bat when bat support is off (the poll wouldn't fetch it either).
+        Anything else is added directly to the in-memory window so the next
+        refresh rebuilds from cache without hitting the API.
+        """
+        raw = raw_detection_from_node(node)
+        detection_id = raw["id"]
+        if not detection_id or detection_id in self._known_ids:
+            return
+        self._remember_ids([detection_id])
+        if raw["classification"] == BAT and not self._bat_support:
+            return
+        self._add_pushed_detection(raw)
+        self.config_entry.async_create_task(
+            self.hass, self.async_request_refresh(), f"{DOMAIN} live refresh"
+        )
+
+    @callback
+    def _on_realtime_connection(self, connected: bool) -> None:
+        """After a gap in the socket, poll once to fill in what it missed."""
+        if not connected:
+            self._realtime_was_down = True
+        elif self._realtime_was_down:
+            self._realtime_was_down = False
+            self._catchup_pending = True
+            self.config_entry.async_create_task(
+                self.hass, self.async_request_refresh(), f"{DOMAIN} live catch-up"
             )
 
     def _merge_event_buffer(self, poll_events: list[dict[str, Any]]) -> bool:
@@ -523,15 +811,22 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ).async_remove()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        poll_started = datetime.now(UTC)
+        should_poll = self._should_poll(poll_started)
 
         # Day boundaries follow the station's own time zone (then Home
         # Assistant's, then UTC), so "today" rolls over at the station's
         # midnight rather than at UTC midnight.
-        local_tz = await self._async_local_timezone()
+        if should_poll:
+            local_tz = await self._async_local_timezone()
+        else:
+            local_tz = (
+                self._local_tz or self._station_tz or dt_util.get_default_time_zone()
+            )
         today = datetime.now(local_tz).date()
 
         # Refresh the rarity baseline once per calendar day.
-        if self._baseline_fetched_date != today:
+        if should_poll and self._baseline_fetched_date != today:
             rarity_months = self.config_entry.options.get(
                 CONF_RARITY_PERIOD_MONTHS, RARITY_PERIOD_MONTHS
             )
@@ -553,7 +848,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Refresh the diel activity histogram once per calendar day (best-effort;
         # a blip leaves the prior curve in place rather than failing the poll).
-        if self._diel_fetched_date != today:
+        if should_poll and self._diel_fetched_date != today:
             try:
                 diel = await self._client.get_time_of_day(
                     self.station_id, days=DIEL_WINDOW_DAYS
@@ -564,24 +859,38 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except (aiohttp.ClientError, BirdWeatherError) as err:
                 _LOGGER.warning("Could not fetch time-of-day activity: %s", err)
 
-        try:
-            raw_all = await self._async_bird_window()
-        except (aiohttp.ClientError, BirdWeatherError) as err:
-            raise _update_failed(
-                "cannot_connect", self._compute_retry_after(err), error=str(err)
-            ) from err
+        if should_poll:
+            try:
+                raw_all = await self._async_bird_window()
+            except (aiohttp.ClientError, BirdWeatherError) as err:
+                raise _update_failed(
+                    "cannot_connect", self._compute_retry_after(err), error=str(err)
+                ) from err
+        else:
+            raw_all = self._cached_bird_window(poll_started)
 
         # Bats come from their own feed, so they can't crowd birds out of the
         # bird feed's limit (or vice versa). Best-effort: a blip leaves the bat
         # data as it was rather than failing the poll.
-        bat_all: dict[str, Any] = {"detections": []}
-        if self._bat_support:
+        if should_poll and self._bat_support:
             try:
-                bat_all = await self._client.get_raw_detections(
+                fetched_bats = await self._client.get_raw_detections(
                     self.station_id, first=BAT_FETCH_LIMIT, classifications=[API_BATS]
                 )
+                self._bat_window = self._reconcile_window(
+                    list(fetched_bats.get("detections") or []),
+                    self._bat_window,
+                    overlapped=False,
+                    now=datetime.now(UTC),
+                    bat=True,
+                )
+                bat_all = {"detections": [dict(d) for d in self._bat_window]}
             except (aiohttp.ClientError, BirdWeatherError) as err:
                 _LOGGER.warning("Could not fetch bat detections: %s", err)
+                bat_all = self._cached_bat_window(poll_started)
+        else:
+            bat_all = self._cached_bat_window(poll_started)
+
         # No audio for bats yet: their ultrasonic clips need processing to be
         # audible, which is planned separately.
         for item in bat_all["detections"]:
@@ -746,8 +1055,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # already recorded real first-heard times; history only adds the rest,
         # with no date. Best-effort: on failure the 24h seed stands and it's
         # retried.
-        history_attempted = self._history_pending
-        if self._history_pending:
+        history_attempted = should_poll and self._history_pending
+        if should_poll and self._history_pending:
             try:
                 known = await self._client.get_known_species(self.station_id, today=today)
             except (aiohttp.ClientError, BirdWeatherError) as err:
@@ -859,21 +1168,25 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # history). Best-effort: a blip here leaves those sensors unknown rather
         # than failing the whole poll. BirdWeather's true counts make this far
         # simpler than Haikubox's local per-day store + backfill.
-        try:
-            overview = await self._client.get_overview(
-                self.station_id,
-                today=today,
-                new_species_cutoff=today - timedelta(
-                    days=self.config_entry.options.get(
-                        CONF_NEW_SPECIES_WINDOW_DAYS, NEW_SPECIES_WINDOW_DAYS
-                    )
-                ),
-                baseline_days=ACTIVITY_BASELINE_DAYS,
-                timezone=_timezone_name(local_tz),
-            )
-        except (aiohttp.ClientError, BirdWeatherError) as err:
-            _LOGGER.warning("Could not fetch station overview: %s", err)
-            overview = {}
+        if should_poll:
+            try:
+                overview = await self._client.get_overview(
+                    self.station_id,
+                    today=today,
+                    new_species_cutoff=today - timedelta(
+                        days=self.config_entry.options.get(
+                            CONF_NEW_SPECIES_WINDOW_DAYS, NEW_SPECIES_WINDOW_DAYS
+                        )
+                    ),
+                    baseline_days=ACTIVITY_BASELINE_DAYS,
+                    timezone=_timezone_name(local_tz),
+                )
+            except (aiohttp.ClientError, BirdWeatherError) as err:
+                _LOGGER.warning("Could not fetch station overview: %s", err)
+                overview = {}
+            self._cached_overview = overview
+        else:
+            overview = self._cached_overview
 
         # Onboard PUC hardware sensors (best-effort). Null sub-suites on a
         # station without that hardware → the sensor platform creates no
@@ -881,16 +1194,22 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # failing the poll. The values themselves are stamped onto data so the
         # hardware entities (conditionally created from the first refresh) read
         # them; suite presence is what gates entity creation.
-        try:
-            sensors = await self._client.get_sensors(self.station_id)
-        except (aiohttp.ClientError, BirdWeatherError) as err:
-            _LOGGER.warning("Could not fetch station sensors: %s", err)
-            sensors = {}
+        if should_poll:
+            try:
+                sensors = await self._client.get_sensors(self.station_id)
+            except (aiohttp.ClientError, BirdWeatherError) as err:
+                _LOGGER.warning("Could not fetch station sensors: %s", err)
+                sensors = {}
+            self._cached_sensors = sensors
+            self._last_poll_at = poll_started
+            self._catchup_pending = False
+        else:
+            sensors = self._cached_sensors
 
         # Backfill HA long-term statistics with the station's true daily history
         # (once per calendar day; idempotent). Needs the recorder + the history
         # start from the overview. No recorder → skip cleanly for the day.
-        if self._stats_imported_date != today:
+        if should_poll and self._stats_imported_date != today:
             if "recorder" not in (self.hass.config.components if self.hass else ()):
                 self._stats_imported_date = today
             elif overview.get("history_earliest"):
@@ -906,7 +1225,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # These records carry photo attribution from the API; fold it into the
         # cache so the baseline/new-species lists can show it for species that
         # only appear here (not in the recent detection feed).
-        today_top = list(overview.get("today_top") or [])
+        today_top = [dict(rec) for rec in (overview.get("today_top") or [])]
         for rec in today_top:
             rec["last_seen"] = self._last_seen.get(rec["species"])
             if self._cache_image_attr(rec.get("sp_code", ""), rec):

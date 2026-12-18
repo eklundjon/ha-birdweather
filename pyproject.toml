@@ -8,6 +8,9 @@ pythonpath = ["."]
 # pytest-homeassistant uses respx directly but asks for respx's own pytest
 # plugin to stay off. Harmless in the minimum job, where PHACC installs respx.
 addopts = "-p no:respx"
+markers = [
+    "live_socket: set up the entry with the live-detection socket running (against a stand-in)",
+]
 
 [tool.ruff]
 # Self-owned, deliberately lean rule set (we don't track HA core's config —

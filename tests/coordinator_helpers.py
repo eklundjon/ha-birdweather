@@ -9,6 +9,7 @@ _async_update_data deterministically, but with a stubbed client (no network).
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -127,6 +128,16 @@ def make_coordinator(
     c._seen_today_date = None
     c._first_of_day_primed = False
     c._first_of_day_tz_generation = None
+    c._realtime = None
+    c._realtime_task = None
+    c._realtime_was_down = False
+    c._known_ids = OrderedDict()
+    c._pushed_ids = OrderedDict()
+    c._bat_window = []
+    c._cached_overview = {}
+    c._cached_sensors = {}
+    c._last_poll_at = None
+    c._catchup_pending = False
     for attr in _STORE_ATTRS:
         setattr(c, attr, FakeStore())
     for key, value in attrs.items():

@@ -2,7 +2,7 @@
 
 This page lists every request the integration makes to BirdWeather: which GraphQL queries it sends, when, with what variables, and what it does with the answers. It should be useful when debugging API behavior, estimating request volume, or working out what happens when BirdWeather is unreachable.
 
-The integration only reads from BirdWeather's public GraphQL API, by polling. It never writes anything back.
+The integration only reads from BirdWeather's public GraphQL API, by polling, and listens to BirdWeather's real-time feed for new detections (see [Live detections](#live-detections-websocket)). It never writes anything back.
 
 ## The endpoint
 
@@ -31,6 +31,7 @@ The integration itself never downloads photos or audio. Bird photos are BirdWeat
 | `get_time_of_day` | `timeOfDayDetectionCounts(period:)` | once a day | activity by hour of day (24 values) |
 | `get_sensors` | `station.sensors` | every poll | PUC hardware readings (or nulls) |
 | `get_daily_history` | `dailyDetectionCounts(period:)` | once a day (statistics) | totals and species counts for each day |
+| `BirdWeatherRealtime` (WebSocket) | `subscription newDetection(stationIds:)` | continuously, while live detections are on | each new detection as it happens |
 
 ## One poll cycle
 
@@ -116,6 +117,62 @@ The long-term statistics backfill still places each day at midnight of Home Assi
 
 The names go into `seen_species` after the last 24 hours have been recorded with their real first-heard times. Names in the current poll's recent window (birds and bats) are skipped when the history is folded in, so if a species turns up in that window after an earlier history request failed, the live check still handles it and fires `new_species`. A species that only appears in the history is stored with an empty time. It counts as known, so it can't fire `new_species`, and it counts toward `lifetime_species_count` and the watch-list picker, but it isn't listed on `new_species`, which only shows first-time species with a date.
 
+## Live detections (WebSocket)
+
+Polling alone means a detection can take a whole poll interval to show up. BirdWeather's own web app doesn't wait: it receives new detections over a WebSocket, and the integration does the same. [`realtime.py`](../custom_components/birdweather/realtime.py) holds that connection; it uses only the `aiohttp` session Home Assistant already shares, so there are no extra dependencies.
+
+The feed lives on a separate host from the GraphQL endpoint (`app.birdweather.com/cable` doesn't exist; it returns 404). It's a Rails ActionCable server:
+
+```
+wss://cable.birdweather.com/cable
+```
+
+It accepts anonymous connections, like the GraphQL API. The connection is made with the `actioncable-v1-json` subprotocol and the same `User-Agent: ha-birdweather` header the GraphQL client sends.
+
+### The conversation
+
+1. The server sends `{"type": "welcome"}`.
+2. The client subscribes to the GraphQL channel: `{"command": "subscribe", "identifier": "{\"channel\":\"GraphqlChannel\",\"channelId\":\"1\"}"}`. The server answers `confirm_subscription` (or `reject_subscription`).
+3. On confirmation the client starts the subscription with the channel's `execute` action:
+
+   ```graphql
+   subscription {
+     newDetection(stationIds: ["<station id>"]) {
+       detection { id timestamp confidence ...same fields as the poll... station { id } }
+     }
+   }
+   ```
+
+4. Every new detection arrives as a message whose `result.data.newDetection.detection` holds the detection. The selected fields are the same ones the poll asks for ([`DETECTION_FIELDS` in `client.py`](../custom_components/birdweather/client.py)), so a pushed detection is converted by the same function as a polled one.
+5. The server sends a `ping` frame about every 3 seconds. The client doesn't need to answer, but treats 30 seconds of silence as a dead connection and reconnects.
+
+`stationIds` is applied by the server: a connection subscribed to one station only receives that station's detections. The client still checks each detection's station and drops any that don't match.
+
+### What happens to a pushed detection
+
+[`coordinator.py`](../custom_components/birdweather/coordinator.py) handles each one:
+
+1. **De-duplicate.** A detection whose ID the poll (or an earlier push) already delivered is ignored. Bats are ignored too when bat support is off, because the poll wouldn't fetch them either.
+2. **Fold into the window.** The detection is converted to the raw shape the poll produces and merged straight into the coordinator's in-memory 24-hour bird window (or bat window), with its ID tracked as unconfirmed until a poll lists it.
+3. **Rebuild from cache.** A refresh is requested through a short debouncer (`LIVE_REFRESH_COOLDOWN`, 3 s): the first push rebuilds immediately and a burst is batched. Because the cached feeds from the last poll are younger than the scan interval, `_async_update_data` makes **no API calls** and rebuilds sensors, notability, the new-species log and automation events through the same single pipeline from the cached feeds and aggregates.
+4. **Reconcile on the next poll.** Once the cached feeds reach the scan interval (or after a reconnect catch-up), the refresh polls BirdWeather as usual. Incremental paging stops only at IDs already confirmed by a prior poll (never on an unconfirmed push), and any unconfirmed push is confirmed once the poll lists it, or dropped once the feed moves past it without it or after 24 hours.
+
+The poll is still the source of truth. Counts, diversity, activity and hardware sensors refresh on the regular poll interval, and live detections add zero extra API requests during normal operation.
+
+### Failure and reconnecting
+
+| Situation | What happens |
+|---|---|
+| The socket can't connect, or the subscription is rejected | One warning is logged. The integration keeps polling as before and retries the socket with exponential backoff: 5 s, 10 s, 20 s and so on up to 5 minutes, each with up to 20% random jitter. Further failures are logged at debug level only. |
+| The server disconnects, the connection errors, or 30 s pass in silence | Same: reconnect with backoff. A connection that stayed up for at least a minute starts the backoff over. |
+| The socket reconnects after a gap | One catch-up poll runs straight away, because the feed only delivers new detections and anything heard while disconnected would otherwise wait for the next poll. |
+| The feed is slow or the API lags behind it | The merge step shows the pushed detection immediately; the poll confirms it later. |
+| The option is turned off | No connection is made. The integration behaves as it did before live detections. |
+
+Entities are only marked unavailable when the poll fails, never because of the socket. The socket is stopped when the integration is unloaded, reloaded or removed, and when Home Assistant shuts down.
+
+The diagnostics download shows whether live detections are on and whether the socket is connected right now.
+
 ## Native aggregates (overview)
 
 `get_overview` is one request that returns BirdWeather's real totals for each period, rather than anything worked out from the detection feed (which is a sample):
@@ -148,6 +205,8 @@ When Home Assistant's recorder is running, `get_daily_history` fetches each day'
 | `DAILY_WINDOW_HOURS` | 24 h | [`const.py`](../custom_components/birdweather/const.py) |
 | `DETECTION_SAFETY_LIMIT` | 2,000 events/poll, a ceiling only | [`const.py`](../custom_components/birdweather/const.py) |
 
+Live detections are off by default. When turned on, pushed detections rebuild from the cached feeds (debounced by `LIVE_REFRESH_COOLDOWN`, 3 s, in [`const.py`](../custom_components/birdweather/const.py)) and do **not** make extra API requests; the API is only queried once the cached feeds reach the poll interval or once after a socket reconnect.
+
 At the default interval that's a handful of requests every 10 minutes (the detections, overview and sensors on every poll, plus the baseline, time of day and history once a day), which is well within any reasonable limit. The poll interval and the windows are in the options flow's **Advanced** section (see [advanced.md](advanced.md)).
 
 ## Failure handling
@@ -159,6 +218,7 @@ At the default interval that's a handful of requests every 10 minutes (the detec
 | The station time zone query fails | Logged at debug level and retried next poll. Day boundaries use Home Assistant's time zone (then UTC) meanwhile. The poll still completes. |
 | The rarity baseline query fails | Logged, and the saved baseline is kept. On the very first poll, with no saved baseline, it raises `UpdateFailed` instead, so rarity isn't scored against nothing. |
 | The species history query fails on a fresh install | Logged. The 24-hour seed stands, so nothing fires wrongly during that poll, and the history is requested again on the next one. Whether the history has been folded in is saved as `history_seeded` in `species_meta`, so if Home Assistant restarts before it succeeds, the history is requested again on the next poll. |
+| The live socket can't connect or drops | Not a failure for the entities. Logged once, retried with backoff, and polling continues unchanged (see [Live detections](#live-detections-websocket)). |
 | The overview, sensors, time-of-day or history query fails | Logged, and the affected sensors keep their previous value (or `unknown`). The rest of the poll still completes. |
 
 Failed requests aren't retried within a poll. The next poll tries again. `BirdWeatherError` covers both network errors and GraphQL `errors`, so callers only handle one kind of exception.

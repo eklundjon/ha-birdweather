@@ -58,6 +58,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: BirdWeatherConfigEntry) 
     entry.runtime_data = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Live detections ride on top of the poll; they start after the first
+    # refresh, and the coordinator stops them again on unload and shutdown.
+    await coordinator.async_start_realtime()
 
     # One-time: clear a serial_number stamped on the device by older versions.
     # A station ID isn't a serial number, and HA labels it "Serial number" on the
