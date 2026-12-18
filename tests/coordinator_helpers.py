@@ -45,6 +45,7 @@ def make_client(
     time_of_day: dict[str, Any] | None = None,
     sensors: dict[str, Any] | None = None,
     has_bats: bool = False,
+    known_species: list[str] | None = None,
 ) -> AsyncMock:
     """An AsyncMock BirdWeatherClient with canned poll responses."""
     client = AsyncMock()
@@ -60,6 +61,9 @@ def make_client(
     )
     client.get_sensors = AsyncMock(return_value=sensors if sensors is not None else {})
     client.station_has_bats = AsyncMock(return_value=has_bats)
+    client.get_known_species = AsyncMock(
+        return_value=known_species if known_species is not None else []
+    )
     return client
 
 
@@ -112,4 +116,7 @@ def make_coordinator(
         setattr(c, attr, FakeStore())
     for key, value in attrs.items():
         setattr(c, key, value)
+    # As __init__ and _load_stores set it: history is only seeded when no
+    # seen-species log was loaded.
+    c._history_pending = attrs.get("_history_pending", not c._seen_species)
     return c

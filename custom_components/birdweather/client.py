@@ -166,6 +166,23 @@ query stationOverview(
 """
 
 
+# Every bird species a station has ever recorded, as names only. Used once, to
+# seed the first-heard log on a fresh install, so a species heard before the
+# install isn't announced as new when it next turns up.
+_KNOWN_SPECIES_QUERY = """
+query stationKnownSpecies($ids: [ID!], $period: InputDuration, $limit: Int) {
+  topSpecies(stationIds: $ids, classifications: ["avian"], period: $period, limit: $limit) {
+    species { commonName }
+  }
+}
+"""
+
+# Upper bound on species returned by the all-time list. topSpecies takes a limit
+# rather than pages, so this is set far above any station's life list (the
+# overview's all-time comparison uses the same figure).
+_KNOWN_SPECIES_LIMIT = 2000
+
+
 # Time-of-day ("diel") activity: one BinnedSpeciesCount per species over the
 # period, each with sparse half-hourly bins {key (hour as float), count}. Powers
 # the per-species hourly sparkline and (summed) the station-wide activity curve.
@@ -582,6 +599,31 @@ class BirdWeatherClient:
             "bat_today_total": int((data.get("batToday") or {}).get("detections") or 0),
             "bat_today_top": _top("batTop", BAT),
         }
+
+    async def get_known_species(self, station_id: str, *, today: date) -> list[str]:
+        """Names of every bird species the station has ever recorded.
+
+        One all-time topSpecies request (birds only, like the rest of the bird
+        figures). The API has no per-species first-heard date, so this is a
+        set of names, not a log. Raises on a failed request; an empty list means
+        the station has no detections yet.
+        """
+        data = await self._query(
+            _KNOWN_SPECIES_QUERY,
+            {
+                "ids": [station_id],
+                "period": {"from": _ALLTIME_FROM, "to": today.isoformat()},
+                "limit": _KNOWN_SPECIES_LIMIT,
+            },
+        )
+        names: list[str] = []
+        seen: set[str] = set()
+        for n in data.get("topSpecies") or []:
+            cn = (n.get("species") or {}).get("commonName")
+            if cn and cn not in seen:
+                seen.add(cn)
+                names.append(cn)
+        return names
 
     async def get_sensors(self, station_id: str) -> dict[str, Any]:
         """Latest onboard hardware-sensor readings, by sub-suite.

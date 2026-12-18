@@ -26,6 +26,7 @@ The integration itself never downloads photos or audio. Bird photos are BirdWeat
 | `get_raw_detections` | `station.detections(first:, after:)`, up to 3 pages | every poll | recent detections, newest first |
 | `get_baseline_count` | `station.topSpecies(period:)` | once a day | `[{bird, count}]`, the rarity baseline |
 | `get_overview` | `station { today, baseline, todayTop, life, recent, hist, earliestDetectionAt }` | every poll | BirdWeather's own totals for each period |
+| `get_known_species` | top-level `topSpecies(period: all time, limit: 2000)`, birds only | once, on a fresh install (retried each poll until it succeeds) | the name of every bird species the station has ever recorded |
 | `get_time_of_day` | `timeOfDayDetectionCounts(period:)` | once a day | activity by hour of day (24 values) |
 | `get_sensors` | `station.sensors` | every poll | PUC hardware readings (or nulls) |
 | `get_daily_history` | `dailyDetectionCounts(period:)` | once a day (statistics) | totals and species counts for each day |
@@ -55,6 +56,9 @@ sequenceDiagram
     API-->>Coord: recent events (newest first)
     Note right of Coord: filter by dt > now - 24h, then > now - 1h<br/>for the daily / recent windows
 
+    opt fresh install only, until it succeeds
+        Coord->>API: topSpecies (every species ever recorded)
+    end
     Coord->>API: overview (today / baseline / life / recent / hist)
     Coord->>API: station.sensors (PUC hardware)
 
@@ -84,6 +88,12 @@ The bird feed asks BirdWeather for its `avian` class only (`detections(classific
 Every time window is then cut out of this one response by timestamp: the last 24 hours, and the last hour within that. So a single fetch feeds `recent_detections`, `last_detection`, new-species tracking and the 7-day rarity list. A busy station can use up the 300 detections in less than 24 hours. A query bounded by time instead of count would fix that, and it's a possible future change.
 
 The API returns at most 100 detections per request, whatever `first` asks for, so the client fetches pages of 100 using the cursor (`pageInfo { hasNextPage endCursor }`, then `after:`), up to three requests per poll. It stops early when a page is empty, adds nothing new, or comes back without a usable cursor. It also drops duplicate detection IDs if pages overlap, so the result can be shorter than 300. Before paging, a single `first: 300` request quietly returned only the newest 100.
+
+## Species history (fresh install)
+
+`get_known_species` is one all-time `topSpecies` request for the station's birds (`classifications: ["avian"]`, from 2015-01-01 to today, `limit: 2000`). It returns names only: BirdWeather doesn't expose when a species was first heard. The coordinator makes it until `history_seeded` is saved as true in `species_meta`, so it is retried on the next poll if it fails, even across a restart. An existing install with a saved `seen_species` log and no `history_seeded` flag counts as already seeded, so it is not seeded again. `topSpecies` takes a limit rather than a cursor, and the limit is far above any station's life list, so there is nothing to page through.
+
+The names go into `seen_species` after the last 24 hours have been recorded with their real first-heard times. Names in the current poll's recent window (birds and bats) are skipped when the history is folded in, so if a species turns up in that window after an earlier history request failed, the live check still handles it and fires `new_species`. A species that only appears in the history is stored with an empty time. It counts as known, so it can't fire `new_species`, and it counts toward `lifetime_species_count` and the watch-list picker, but it isn't listed on `new_species`, which only shows first-time species with a date.
 
 ## Native aggregates (overview)
 
@@ -126,6 +136,7 @@ At the default interval that's a handful of requests every 10 minutes (the detec
 | The detection feed fails (a network or GraphQL error) | `_async_update_data` raises `UpdateFailed`, and the entities are unavailable until the next good poll |
 | The detection feed fails with a `Retry-After` header (usually a `429`) | Same, and on Home Assistant 2025.12 and later the next poll waits as long as the header asks, capped at an hour. A delay shorter than the poll interval is ignored, since Home Assistant would otherwise poll sooner than usual. |
 | The rarity baseline query fails | Logged, and the saved baseline is kept. On the very first poll, with no saved baseline, it raises `UpdateFailed` instead, so rarity isn't scored against nothing. |
+| The species history query fails on a fresh install | Logged. The 24-hour seed stands, so nothing fires wrongly during that poll, and the history is requested again on the next one. Whether the history has been folded in is saved as `history_seeded` in `species_meta`, so if Home Assistant restarts before it succeeds, the history is requested again on the next poll. |
 | The overview, sensors, time-of-day or history query fails | Logged, and the affected sensors keep their previous value (or `unknown`). The rest of the poll still completes. |
 
 Failed requests aren't retried within a poll. The next poll tries again. `BirdWeatherError` covers both network errors and GraphQL `errors`, so callers only handle one kind of exception.

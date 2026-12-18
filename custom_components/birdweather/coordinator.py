@@ -231,7 +231,12 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._by_class_store   = Store(hass, _STORE_VERSION, f"{DOMAIN}.{station_id}.last_by_class")
 
         # In-memory store state
-        self._seen_species: dict[str, str] = {}       # species → first_seen ISO
+        # species → first_seen ISO. "" for a species the station had already
+        # heard before this install (BirdWeather has no per-species first date).
+        self._seen_species: dict[str, str] = {}
+        # True on a fresh install until the station's full species history has
+        # been folded into _seen_species (retried each poll if the request fails).
+        self._history_pending = True
         self._sp_codes: dict[str, str] = {}           # species → sp_code
         self._sci_names: dict[str, str] = {}          # species → scientific_name
         self._last_seen: dict[str, str] = {}          # species → last_seen ISO
@@ -335,6 +340,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "image_attr": self._image_attr,
             "links": self._links_cache,
             "bats": self._bats,
+            # Whether the station's full species history has been folded into
+            # the first-heard log. Kept apart from the log itself, which is
+            # non-empty after the 24-hour seed even if the history failed.
+            "history_seeded": not self._history_pending,
         })
 
     @staticmethod
@@ -561,6 +570,42 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if fresh_install and sp not in self._seen_species:
                 self._seen_species[sp] = bat_first_seen.get(sp) or ts or today.isoformat()
                 seen_dirty = True
+
+        # Until the history is folded in: also fold in every species the station
+        # has ever heard, not just the last 24 hours, so a bird heard last month
+        # doesn't fire new_species when it next appears. The 24h pass above has
+        # already recorded real first-heard times; history only adds the rest,
+        # with no date. Best-effort: on failure the 24h seed stands and it's
+        # retried.
+        history_attempted = self._history_pending
+        if self._history_pending:
+            try:
+                known = await self._client.get_known_species(self.station_id, today=today)
+            except (aiohttp.ClientError, BirdWeatherError) as err:
+                _LOGGER.warning("Could not fetch the station's species history: %s", err)
+            else:
+                self._history_pending = False
+                # A retry can land after new species have turned up in this
+                # poll's recent window; they are already in the all-time list.
+                # Leave them for the live check below, so they still fire
+                # new_species and get a real first-heard time.
+                recent_names = {d["species"] for d in detections}
+                recent_names.update(
+                    d["species"]
+                    for d in _normalise_detections(bat_recent_raw, audio_enabled=False)
+                    if d.get("species")
+                )
+                for sp in known:
+                    if sp in recent_names:
+                        continue
+                    if sp not in self._seen_species:
+                        self._seen_species[sp] = ""
+                        seen_dirty = True
+
+        # Persist the outcome of a history attempt (folded in, or still to
+        # retry) with the rest of species_meta, saved later in this poll.
+        if history_attempted:
+            meta_dirty = True
 
         if last_seen_dirty:
             await self._last_seen_store.async_save(self._last_seen)
@@ -1044,6 +1089,16 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._links_cache = _d("links")
         self._bats        = _d("bats")
 
+        # Whether the history has been folded in is a persisted flag. Stores
+        # written before the flag existed don't have it: a saved log then
+        # means an existing install, which is left alone, and no log means a
+        # fresh install.
+        seeded = meta.get("history_seeded")
+        if isinstance(seeded, bool):
+            self._history_pending = not seeded
+        else:
+            self._history_pending = not self._seen_species
+
         if migrated:
             await self._save_meta()
 
@@ -1221,9 +1276,14 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self._seen_species:
             return []
         # A bird list: bats' first sightings fire new_species but aren't
-        # listed here.
+        # listed here. Neither are species with no first-heard date (heard
+        # before the install), which are known but not "new".
         sorted_items = sorted(
-            ((sp, fs) for sp, fs in self._seen_species.items() if not self._is_bat(sp)),
+            (
+                (sp, fs)
+                for sp, fs in self._seen_species.items()
+                if fs and not self._is_bat(sp)
+            ),
             key=lambda kv: kv[1] or "",
             reverse=True,
         )[:NEW_SPECIES_HISTORY_LIMIT]
@@ -1270,7 +1330,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "sp_code": sp_code,
                 "image_url": self._image_urls.get(sp_code),
                 "last_seen": self._last_seen.get(species),
-                "first_seen": self._seen_species.get(species),
+                "first_seen": self._seen_species.get(species) or None,
                 "rarity_score": round(rank / denom, 4),
                 "yearly_rank": rank,
                 **self._image_attribution(sp_code),
