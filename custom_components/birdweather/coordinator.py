@@ -204,11 +204,23 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Long-term statistics backfill — imported once per calendar day.
         self._stats_imported_date: date | None = None
 
-        # The station's own time zone (BirdWeather's Station.timezone), looked
-        # up once. None until resolved, or when it is missing or invalid, in
-        # which case day boundaries use Home Assistant's time zone.
+        # The station's own time zone (BirdWeather's Station.timezone). None
+        # until resolved, or when it is missing or invalid, in which case day
+        # boundaries use Home Assistant's time zone.
         self._station_tz: ZoneInfo | None = None
-        self._station_tz_resolved = False
+        # The local date on which a reply with no usable zone was last
+        # received; such a reply is asked again on the next local day.
+        self._station_tz_checked_date: date | None = None
+        # The zone name an "unknown zone" warning was last logged for.
+        self._station_tz_warned: str | None = None
+        # The zone day boundaries currently use, and a counter that goes up
+        # whenever that zone changes (including when it is first resolved).
+        self._local_tz: tzinfo | None = None
+        self._station_timezone_generation = 0
+        # The raw bird detections of the trailing 24 hours, before the
+        # confidence filter, kept between polls so later polls only fetch
+        # what is newer. None until the first successful poll.
+        self._detection_window: list[dict[str, Any]] | None = None
         # True when the last poll hit DETECTION_SAFETY_LIMIT before the whole
         # 24h window was fetched.
         self._detections_truncated = False
@@ -284,27 +296,82 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         The station's own zone once BirdWeather has reported a valid one; until
         then, and whenever it is missing or invalid, Home Assistant's
-        configured zone (UTC if that is unset). The lookup is retried on later
-        polls only if the request itself failed. A reply with no usable zone
-        is final for this entry's lifetime, so it isn't asked again.
+        configured zone (UTC if that is unset). Once a valid zone is known it
+        isn't asked for again. A reply with no usable zone (missing, empty or
+        invalid) is asked again once per local day, in case BirdWeather fixes
+        it. A failed request is retried on the next poll.
         """
-        if not self._station_tz_resolved:
-            try:
-                name = await self._client.get_station_timezone(self.station_id)
-            except (aiohttp.ClientError, BirdWeatherError) as err:
-                _LOGGER.debug("Could not fetch the station time zone: %s", err)
-            else:
-                self._station_tz_resolved = True
-                zone = await dt_util.async_get_time_zone(name) if name else None
-                if isinstance(zone, ZoneInfo):
-                    self._station_tz = zone
-                elif name:
-                    _LOGGER.warning(
-                        "Ignoring unknown station time zone %r; using Home "
-                        "Assistant's time zone for day boundaries",
-                        name,
-                    )
-        return self._station_tz or dt_util.get_default_time_zone()
+        if self._station_tz is None:
+            fallback = dt_util.get_default_time_zone()
+            local_today = datetime.now(fallback).date()
+            if self._station_tz_checked_date != local_today:
+                try:
+                    name = await self._client.get_station_timezone(self.station_id)
+                except (aiohttp.ClientError, BirdWeatherError) as err:
+                    _LOGGER.debug("Could not fetch the station time zone: %s", err)
+                else:
+                    self._station_tz_checked_date = local_today
+                    zone = await dt_util.async_get_time_zone(name) if name else None
+                    if isinstance(zone, ZoneInfo):
+                        self._station_tz = zone
+                    elif name and name != self._station_tz_warned:
+                        self._station_tz_warned = name
+                        _LOGGER.warning(
+                            "Ignoring unknown station time zone %r; using Home "
+                            "Assistant's time zone for day boundaries",
+                            name,
+                        )
+        resolved = self._station_tz or dt_util.get_default_time_zone()
+        if resolved != self._local_tz:
+            self._local_tz = resolved
+            self._station_timezone_generation += 1
+        return resolved
+
+    async def _async_bird_window(self) -> dict[str, Any]:
+        """The raw bird detections of the trailing 24 hours, before the
+        confidence filter.
+
+        The first poll after start-up fetches the whole window. Later polls
+        page newest-first only until a page holds a detection already in the
+        cached window, merge the new detections in (by detection ID) and drop
+        those older than 24 hours. When no overlap turns up, the pages already
+        fetched cover the whole window (or hit the safety limit), so they
+        replace the cache.
+        """
+        cached = self._detection_window
+        known_ids = {
+            str(d["id"]) for d in cached or [] if d.get("id") is not None
+        }
+        raw = await self._client.get_raw_detections(
+            self.station_id,
+            first=DETECTION_SAFETY_LIMIT,
+            classifications=[API_BIRDS],
+            period={"count": DAILY_WINDOW_HOURS, "unit": "hour"},
+            stop_at_ids=known_ids or None,
+        )
+        fetched = list(raw.get("detections") or [])
+        if cached is not None and raw.get("overlapped"):
+            merged: list[dict[str, Any]] = []
+            seen: set[str] = set()
+            for item in [*fetched, *cached]:
+                det_id = item.get("id")
+                if det_id is not None:
+                    if str(det_id) in seen:
+                        continue
+                    seen.add(str(det_id))
+                merged.append(item)
+            window = merged
+        else:
+            window = fetched
+            self._note_truncation(bool(raw.get("truncated")))
+        threshold = datetime.now(UTC) - timedelta(hours=DAILY_WINDOW_HOURS)
+        window = [
+            item
+            for item in window
+            if (dt := _parse_dt(item.get("dt"))) is None or dt >= threshold
+        ]
+        self._detection_window = window
+        return {"detections": list(window)}
 
     def _note_truncation(self, truncated: bool) -> None:
         """Record whether the detection feed hit its safety limit, logging the
@@ -458,12 +525,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.warning("Could not fetch time-of-day activity: %s", err)
 
         try:
-            raw_all = await self._client.get_raw_detections(
-                self.station_id,
-                first=DETECTION_SAFETY_LIMIT,
-                classifications=[API_BIRDS],
-                period={"count": DAILY_WINDOW_HOURS, "unit": "hour"},
-            )
+            raw_all = await self._async_bird_window()
         except (aiohttp.ClientError, BirdWeatherError) as err:
             raise _update_failed(
                 "cannot_connect", self._compute_retry_after(err), error=str(err)
@@ -494,13 +556,15 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             CONF_FEED_MIN_CONFIDENCE, DEFAULT_FEED_MIN_CONFIDENCE
         )
         if feed_min:
-            raw_all["detections"] = _filter_by_confidence(
-                raw_all.get("detections", []), feed_min
-            )
+            # A new list, so the cached unfiltered window stays whole.
+            raw_all = {
+                "detections": _filter_by_confidence(
+                    raw_all.get("detections", []), feed_min
+                )
+            }
             bat_all["detections"] = _filter_by_confidence(bat_all["detections"], feed_min)
 
         now = datetime.now(UTC)
-        self._note_truncation(bool(raw_all.get("truncated")))
         # The fetch already covers the trailing 24h; the timestamp filter keeps
         # that exact (and the confidence filter above may have thinned it), and
         # carves the 1h subset out client-side.
@@ -1410,6 +1474,18 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ------------------------------------------------------------------
     # Public properties (diagnostics)
     # ------------------------------------------------------------------
+
+    @property
+    def station_tzinfo(self) -> tzinfo:
+        """The time zone day boundaries are computed in: the station's own zone
+        once known, otherwise Home Assistant's configured zone (then UTC)."""
+        return self._local_tz or self._station_tz or dt_util.get_default_time_zone()
+
+    @property
+    def station_timezone_generation(self) -> int:
+        """Goes up by one whenever the resolved time zone changes, including
+        when it is first resolved, so a change can be detected by comparison."""
+        return self._station_timezone_generation
 
     @property
     def station_timezone(self) -> str | None:

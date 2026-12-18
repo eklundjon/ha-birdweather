@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from custom_components.birdweather.client import BirdWeatherError
 from custom_components.birdweather.const import (
@@ -178,7 +179,7 @@ async def test_new_station_without_detections_loads() -> None:
     assert data["last_detection"] is None
     assert data["lifetime_species_count"] == 0
     assert data["yearly_top_species"] == []
-    assert coord.baseline_fetched_date == datetime.now(UTC).date()
+    assert coord.baseline_fetched_date == datetime.now(dt_util.get_default_time_zone()).date()
 
 
 async def test_empty_baseline_does_not_hide_incoming_detections() -> None:
@@ -212,7 +213,7 @@ async def test_failed_baseline_refresh_preserves_cached_data(baseline) -> None:
     client = make_client(baseline=baseline, detections=_detections())
     coord = make_coordinator(client=client)
     before = await coord._async_update_data()
-    yesterday = datetime.now(UTC).date() - timedelta(days=1)
+    yesterday = datetime.now(dt_util.get_default_time_zone()).date() - timedelta(days=1)
     coord._baseline_fetched_date = yesterday
     client.get_baseline_count.side_effect = BirdWeatherError("unavailable")
 

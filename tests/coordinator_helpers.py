@@ -100,7 +100,11 @@ def make_coordinator(
     c._diel_fetched_date = None
     c._stats_imported_date = None
     c._station_tz = None
-    c._station_tz_resolved = False
+    c._station_tz_checked_date = None
+    c._station_tz_warned = None
+    c._local_tz = None
+    c._station_timezone_generation = 0
+    c._detection_window = None
     c._detections_truncated = False
     c._event_buffer = []
     c._seen_species = {}

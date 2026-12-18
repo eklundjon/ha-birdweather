@@ -111,7 +111,9 @@ async def test_inaccessible_station_raises(method) -> None:
 async def test_accessible_station_without_detections() -> None:
     data = {"station": {"detections": {"nodes": []}, "topSpecies": []}}
     client = _client(data)
-    assert await client.get_raw_detections("1") == {"detections": [], "truncated": False}
+    assert await client.get_raw_detections("1") == {
+        "detections": [], "truncated": False, "overlapped": False
+    }
     assert await client.get_baseline_count("1") == []
 
 
@@ -650,3 +652,88 @@ async def test_overview_without_a_timezone_leaves_periods_untouched() -> None:
     )
     variables = session.requests[0]["variables"]
     assert all("timezone" not in variables[k] for k in ("today", "baseline", "life", "recent", "hist"))
+
+
+# ---- incremental windowed fetch ---------------------------------------------- #
+
+
+def _ids(result) -> list[str]:
+    return [d["id"] for d in result["detections"]]
+
+
+async def test_raw_detections_carry_the_detection_id() -> None:
+    session = _PagedSession([_detection_page([7, 8])])
+    result = await BirdWeatherClient(session).get_raw_detections("1")
+    assert _ids(result) == ["7", "8"]
+
+
+async def test_steady_state_incremental_poll_makes_one_request() -> None:
+    session = _PagedSession([
+        _detection_page(["new", *range(0, 99)], cursor="p1", has_next=True),
+    ])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=2000, classifications=["avian"], period=_WINDOW,
+        stop_at_ids={str(i) for i in range(0, 300)},
+    )
+    assert len(session.requests) == 1
+    assert result["overlapped"] is True
+    assert result["truncated"] is False
+    assert _ids(result)[0] == "new"
+
+
+async def test_incremental_poll_pages_until_it_overlaps() -> None:
+    # More than a page of new detections since the last good poll (e.g. after
+    # a failed poll), so paging goes on until a held ID shows up.
+    session = _PagedSession([
+        _detection_page(range(1000, 1100), cursor="p1", has_next=True),
+        _detection_page(range(1100, 1200), cursor="p2", has_next=True),
+        _detection_page([*range(1200, 1250), "held", *range(1250, 1299)], cursor="p3", has_next=True),
+        _detection_page(range(1300, 1400), cursor="p4", has_next=True),
+    ])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=2000, period=_WINDOW, stop_at_ids={"held", "older"},
+    )
+    assert len(session.requests) == 3
+    assert result["overlapped"] is True
+    assert result["truncated"] is False
+    assert len(result["detections"]) == 300
+
+
+async def test_incremental_poll_without_overlap_stops_at_the_window_edge() -> None:
+    session = _PagedSession([
+        _detection_page(range(0, 100), cursor="p1", has_next=True),
+        _detection_page(range(100, 150), cursor="p2", has_next=False),
+    ])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=2000, period=_WINDOW, stop_at_ids={"gone"},
+    )
+    assert len(session.requests) == 2
+    assert result["overlapped"] is False
+    assert result["truncated"] is False
+    assert len(result["detections"]) == 150
+
+
+async def test_incremental_poll_without_overlap_stops_at_the_safety_limit() -> None:
+    session = _PagedSession([
+        _detection_page(range(i * 100, (i + 1) * 100), cursor=f"p{i}", has_next=True)
+        for i in range(30)
+    ])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=500, period=_WINDOW, stop_at_ids={"gone"},
+    )
+    assert len(session.requests) == 5
+    assert result["overlapped"] is False
+    assert result["truncated"] is True
+    assert len(result["detections"]) == 500
+
+
+async def test_empty_stop_set_fetches_the_whole_window() -> None:
+    session = _PagedSession([
+        _detection_page(range(0, 100), cursor="p1", has_next=True),
+        _detection_page(range(100, 120), cursor="p2", has_next=False),
+    ])
+    result = await BirdWeatherClient(session).get_raw_detections(
+        "1", first=2000, period=_WINDOW, stop_at_ids=set(),
+    )
+    assert len(session.requests) == 2
+    assert result["overlapped"] is False

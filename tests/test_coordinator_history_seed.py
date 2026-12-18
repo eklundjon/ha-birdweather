@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util import dt as dt_util
 
 from custom_components.birdweather.client import BirdWeatherError
 from custom_components.birdweather.const import (
@@ -84,7 +85,7 @@ async def test_fresh_install_seeds_the_full_species_history() -> None:
     # The history is requested once, for this station, as of today.
     client.get_known_species.assert_awaited_once()
     assert client.get_known_species.await_args.args == ("12345",)
-    assert client.get_known_species.await_args.kwargs == {"today": datetime.now(UTC).date()}
+    assert client.get_known_species.await_args.kwargs == {"today": datetime.now(dt_util.get_default_time_zone()).date()}
 
 
 async def test_seeded_history_keeps_24h_first_heard_times_and_hides_undated() -> None:

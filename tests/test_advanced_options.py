@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from custom_components.birdweather.const import (
     CONF_NEW_SPECIES_WINDOW_DAYS,
@@ -85,7 +86,7 @@ async def test_new_species_window_days_affects_overview_cutoff() -> None:
     client = make_client(baseline=_BASELINE, detections={"detections": []})
     coord = make_coordinator(client=client, options={CONF_NEW_SPECIES_WINDOW_DAYS: 7})
     await coord._async_update_data()
-    today = datetime.now(UTC).date()
+    today = datetime.now(dt_util.get_default_time_zone()).date()
     assert client.get_overview.await_args.kwargs["new_species_cutoff"] == (
         today - timedelta(days=7)
     )

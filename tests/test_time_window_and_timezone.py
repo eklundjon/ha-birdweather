@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from freezegun import freeze_time
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from custom_components.birdweather.client import API_BATS, API_BIRDS, BirdWeatherError
@@ -288,3 +289,278 @@ async def test_diagnostics_report_the_station_timezone() -> None:
     diag = await async_get_config_entry_diagnostics(None, entry)
     assert diag["coordinator"]["station_timezone"] == "Pacific/Auckland"
     assert diag["data"]["detections_truncated"] is False
+
+
+# ---- incremental detection fetching ------------------------------------------ #
+
+
+def _identified(det_id: str, cn: str, at: datetime, confidence: float = 0.9) -> dict:
+    return {**_raw(cn, cn[:6].lower().replace(" ", ""), at), "id": det_id, "confidence": confidence}
+
+
+def _species_24h(data) -> set[str]:
+    return {d["species"] for d in data["detections_24h"]}
+
+
+async def test_later_polls_pass_the_held_detection_ids() -> None:
+    now = datetime.now(UTC)
+    client = make_client(
+        baseline=_BASELINE,
+        detections={"detections": [_identified("a", "American Robin", now - timedelta(minutes=5))]},
+    )
+    coord = make_coordinator(client=client)
+    await coord._async_update_data()
+    assert client.get_raw_detections.await_args.kwargs["stop_at_ids"] is None
+
+    await coord._async_update_data()
+    assert client.get_raw_detections.await_args.kwargs["stop_at_ids"] == {"a"}
+
+
+async def test_overlapping_poll_merges_new_detections_and_drops_old_ones(hass) -> None:
+    now = datetime.now(UTC)
+    robin = _identified("a", "American Robin", now - timedelta(minutes=30))
+    stale = _identified("old", "Barred Owl", now - timedelta(hours=23, minutes=55))
+    client = make_client(baseline=_BASELINE, detections={"detections": [robin, stale]})
+    coord = make_coordinator(hass, client=client)
+    await coord._async_update_data()
+
+    jay = _identified("b", "Blue Jay", now - timedelta(minutes=1))
+    client.get_raw_detections.return_value = {
+        "detections": [jay, robin], "truncated": False, "overlapped": True,
+    }
+    data = await coord._async_update_data()
+    assert _species_24h(data) == {"American Robin", "Blue Jay", "Barred Owl"}
+    assert [d["id"] for d in coord._detection_window] == ["b", "a", "old"]
+
+    # Ten minutes later the stale owl has left the 24-hour window.
+    with freeze_time(now + timedelta(minutes=10)):
+        data = await coord._async_update_data()
+    assert _species_24h(data) == {"American Robin", "Blue Jay"}
+
+
+async def test_poll_without_overlap_replaces_the_cached_window(hass) -> None:
+    now = datetime.now(UTC)
+    client = make_client(
+        baseline=_BASELINE,
+        detections={"detections": [_identified("a", "American Robin", now - timedelta(hours=2))]},
+    )
+    coord = make_coordinator(hass, client=client)
+    await coord._async_update_data()
+
+    client.get_raw_detections.return_value = {
+        "detections": [_identified("z", "Blue Jay", now - timedelta(minutes=1))],
+        "truncated": False,
+        "overlapped": False,
+    }
+    data = await coord._async_update_data()
+    assert _species_24h(data) == {"Blue Jay"}
+
+
+async def test_failed_poll_keeps_the_cached_window() -> None:
+    now = datetime.now(UTC)
+    client = make_client(
+        baseline=_BASELINE,
+        detections={"detections": [_identified("a", "American Robin", now - timedelta(minutes=5))]},
+    )
+    coord = make_coordinator(client=client)
+    await coord._async_update_data()
+
+    client.get_raw_detections.side_effect = BirdWeatherError("unavailable")
+    with pytest.raises(UpdateFailed):
+        await coord._async_update_data()
+    client.get_raw_detections.side_effect = None
+    await coord._async_update_data()
+    assert client.get_raw_detections.await_args.kwargs["stop_at_ids"] == {"a"}
+
+
+async def test_changing_the_confidence_filter_uses_the_unfiltered_window(hass) -> None:
+    from custom_components.birdweather.const import CONF_FEED_MIN_CONFIDENCE
+
+    now = datetime.now(UTC)
+    events = [
+        _identified("a", "American Robin", now - timedelta(minutes=5), confidence=0.95),
+        _identified("b", "Blue Jay", now - timedelta(minutes=6), confidence=0.4),
+    ]
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": events, "truncated": False}
+    )
+    coord = make_coordinator(hass, client=client, options={CONF_FEED_MIN_CONFIDENCE: 80})
+    data = await coord._async_update_data()
+    assert _species_24h(data) == {"American Robin"}
+    assert [d["id"] for d in coord._detection_window] == ["a", "b"]
+
+    coord.config_entry.options = {CONF_FEED_MIN_CONFIDENCE: 0}
+    client.get_raw_detections.return_value = {
+        "detections": list(events), "truncated": False, "overlapped": True,
+    }
+    data = await coord._async_update_data()
+    assert _species_24h(data) == {"American Robin", "Blue Jay"}
+
+    coord.config_entry.options = {CONF_FEED_MIN_CONFIDENCE: 80}
+    data = await coord._async_update_data()
+    assert _species_24h(data) == {"American Robin"}
+
+
+# ---- daily time zone re-check ------------------------------------------------ #
+
+
+async def test_valid_station_timezone_is_not_rechecked_the_next_day() -> None:
+    client = make_client(baseline=_BASELINE, timezone="Europe/Berlin")
+    coord = make_coordinator(client=client)
+    with freeze_time("2026-12-12 12:00:00"):
+        await coord._async_update_data()
+    with freeze_time("2026-12-14 12:00:00"):
+        await coord._async_update_data()
+    assert client.get_station_timezone.await_count == 1
+
+
+async def test_missing_station_timezone_is_rechecked_once_per_local_day() -> None:
+    client = make_client(baseline=_BASELINE, timezone=None)
+    coord = make_coordinator(client=client)
+    with freeze_time("2026-12-12 18:00:00"):  # 10:00 in US/Pacific
+        await coord._async_update_data()
+        await coord._async_update_data()
+    assert client.get_station_timezone.await_count == 1
+
+    # Next UTC day, but still the same day in US/Pacific.
+    with freeze_time("2026-12-13 03:00:00"):
+        await coord._async_update_data()
+    assert client.get_station_timezone.await_count == 1
+
+    with freeze_time("2026-12-13 18:00:00"):
+        await coord._async_update_data()
+        await coord._async_update_data()
+    assert client.get_station_timezone.await_count == 2
+
+
+async def test_empty_station_timezone_is_rechecked_the_next_local_day() -> None:
+    client = make_client(baseline=_BASELINE, timezone="")
+    coord = make_coordinator(client=client)
+    with freeze_time("2026-12-12 18:00:00"):
+        await coord._async_update_data()
+    with freeze_time("2026-12-13 18:00:00"):
+        await coord._async_update_data()
+    assert client.get_station_timezone.await_count == 2
+
+
+async def test_invalid_station_timezone_is_rechecked_the_next_local_day(caplog) -> None:
+    client = make_client(baseline=_BASELINE, timezone="Mars/Olympus_Mons")
+    coord = make_coordinator(client=client)
+    with caplog.at_level(logging.WARNING):
+        with freeze_time("2026-12-12 18:00:00"):
+            await coord._async_update_data()
+        with freeze_time("2026-12-13 18:00:00"):
+            await coord._async_update_data()
+    assert client.get_station_timezone.await_count == 2
+    assert sum("Mars/Olympus_Mons" in r.getMessage() for r in caplog.records) == 1
+
+
+async def test_zone_fixed_by_birdweather_is_picked_up_the_next_local_day() -> None:
+    client = make_client(baseline=_BASELINE, timezone="")
+    coord = make_coordinator(client=client)
+    with freeze_time("2026-12-12 18:00:00"):
+        await coord._async_update_data()
+    assert coord.station_timezone is None
+
+    client.get_station_timezone.return_value = "Pacific/Auckland"
+    with freeze_time("2026-12-12 20:00:00"):
+        await coord._async_update_data()
+    assert coord.station_timezone is None  # same local day: not asked again
+
+    with freeze_time("2026-12-13 20:00:00"):  # 09:00 on the 14th in Auckland
+        await coord._async_update_data()
+    assert coord.station_timezone == "Pacific/Auckland"
+    assert coord.station_tzinfo == ZoneInfo("Pacific/Auckland")
+    assert coord.baseline_fetched_date.isoformat() == "2026-12-14"
+
+
+async def test_failed_timezone_lookup_is_retried_on_the_next_poll_same_day() -> None:
+    client = make_client(baseline=_BASELINE)
+    client.get_station_timezone.side_effect = [BirdWeatherError("unavailable"), None]
+    coord = make_coordinator(client=client)
+    with freeze_time("2026-12-12 18:00:00"):
+        await coord._async_update_data()
+        await coord._async_update_data()
+        await coord._async_update_data()
+    assert client.get_station_timezone.await_count == 2
+
+
+# ---- the resolved zone and its change counter -------------------------------- #
+
+
+async def test_station_tzinfo_is_the_resolved_zone() -> None:
+    client = make_client(baseline=_BASELINE, timezone="Pacific/Auckland")
+    coord = make_coordinator(client=client)
+    assert coord.station_timezone_generation == 0
+    await coord._async_update_data()
+    assert coord.station_tzinfo == ZoneInfo("Pacific/Auckland")
+    assert coord.station_timezone_generation == 1
+
+    await coord._async_update_data()
+    assert coord.station_timezone_generation == 1
+
+
+async def test_station_tzinfo_falls_back_to_home_assistant(ha_default_zone) -> None:
+    ha_default_zone("Australia/Sydney")
+    client = make_client(baseline=_BASELINE, timezone=None)
+    coord = make_coordinator(client=client)
+    await coord._async_update_data()
+    assert coord.station_tzinfo == ZoneInfo("Australia/Sydney")
+    assert coord.station_timezone is None
+    assert coord.station_timezone_generation == 1
+
+
+async def test_generation_changes_when_the_zone_is_fixed_later() -> None:
+    client = make_client(baseline=_BASELINE, timezone=None)
+    coord = make_coordinator(client=client)
+    with freeze_time("2026-12-12 18:00:00"):
+        await coord._async_update_data()
+    before = coord.station_timezone_generation
+    fallback = coord.station_tzinfo
+
+    client.get_station_timezone.return_value = "Asia/Tokyo"
+    with freeze_time("2026-12-13 18:00:00"):
+        await coord._async_update_data()
+    assert coord.station_tzinfo == ZoneInfo("Asia/Tokyo") != fallback
+    assert coord.station_timezone_generation == before + 1
+
+
+# ---- "today" in tests follows the resolved zone, not UTC --------------------- #
+
+
+async def test_day_boundaries_follow_the_fallback_zone_when_utc_is_a_day_ahead(
+    freezer,
+) -> None:
+    # 05:30 UTC is still the previous evening in US/Pacific, Home Assistant's
+    # zone in the test harness and the fallback when the station has no zone.
+    freezer.move_to("2026-12-18 05:30:00+00:00")
+    fallback_today = datetime.now(dt_util.get_default_time_zone()).date()
+    assert fallback_today.isoformat() == "2026-12-17"
+    assert datetime.now(UTC).date().isoformat() == "2026-12-18"
+
+    client = make_client(baseline=_BASELINE, detections={"detections": []})
+    coord = make_coordinator(client=client, options={"new_species_window_days": 7})
+    data = await coord._async_update_data()
+
+    assert data["recent_detections"] == []
+    assert coord.baseline_fetched_date == fallback_today
+    kwargs = client.get_overview.await_args.kwargs
+    assert kwargs["today"] == fallback_today
+    assert kwargs["new_species_cutoff"] == fallback_today - timedelta(days=7)
+
+
+async def test_history_seed_asks_for_the_fallback_zone_day_when_utc_is_ahead(
+    freezer,
+) -> None:
+    freezer.move_to("2026-12-18 05:30:00+00:00")
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": []}, known_species=["Barred Owl"]
+    )
+    coord = make_coordinator(client=client)
+    await coord._async_update_data()
+
+    client.get_known_species.assert_awaited_once()
+    assert client.get_known_species.await_args.kwargs == {
+        "today": datetime.now(dt_util.get_default_time_zone()).date()
+    }
+    assert client.get_known_species.await_args.kwargs["today"].isoformat() == "2026-12-17"

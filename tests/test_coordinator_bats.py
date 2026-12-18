@@ -82,7 +82,7 @@ def _client(bats=None):
     )
     bat_feed = list(_BATS if bats is None else bats)
 
-    async def feed(station_id, first=300, classifications=None, period=None):
+    async def feed(station_id, first=300, classifications=None, period=None, **_):
         if classifications == ["bat"]:
             return {"detections": [dict(b) for b in bat_feed]}
         assert classifications == ["avian"]
@@ -243,7 +243,7 @@ async def test_bat_feed_failure_keeps_the_poll(hass: HomeAssistant, events) -> N
     c, client, _ = _coordinator(hass, bat_support=True)
     birds_only = client.get_raw_detections.side_effect
 
-    async def flaky(station_id, first=300, classifications=None, period=None):
+    async def flaky(station_id, first=300, classifications=None, period=None, **_):
         if classifications == ["bat"]:
             raise BirdWeatherError("bat feed down")
         return await birds_only(station_id, first, classifications, period)

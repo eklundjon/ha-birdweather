@@ -31,7 +31,7 @@ A collapsed section at the bottom of the form.
 
 The rarity window is in months, not days as in the Haikubox integration, because BirdWeather provides it directly as a top-species count over a recent period. The integration doesn't have to build it from daily history.
 
-Each poll asks for the detection feed once, covering the last 24 hours (in pages of 100 detections, so a busy station takes a few requests). The 1-hour recent window is carved out of that same 24-hour response. Daily refreshes, such as the rarity baseline, happen at midnight in the station's own time zone rather than at UTC midnight (see [api.md](api.md#day-boundaries-and-time-zones)). The activity, diversity and history numbers come from BirdWeather's own totals for each period, in one more request.
+The first poll fetches the detection feed for the last 24 hours (in pages of 100 detections, so a busy station takes a few requests); later polls usually need one request, because they only fetch the detections newer than the ones already held. The 1-hour recent window is carved out of that same 24-hour response. Daily refreshes, such as the rarity baseline, happen at midnight in the station's own time zone rather than at UTC midnight (see [api.md](api.md#day-boundaries-and-time-zones)). The activity, diversity and history numbers come from BirdWeather's own totals for each period, in one more request.
 
 ## Polling on your own schedule
 

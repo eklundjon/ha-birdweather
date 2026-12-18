@@ -418,7 +418,7 @@ class BirdWeatherClient:
         period: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Up to `first` most recent detection nodes (see _fetch_detection_nodes)."""
-        nodes, _ = await self._fetch_detection_nodes(
+        nodes, _, _ = await self._fetch_detection_nodes(
             station_id, first, classifications, period
         )
         return nodes
@@ -429,9 +429,15 @@ class BirdWeatherClient:
         first: int,
         classifications: list[str] | None = None,
         period: dict[str, Any] | None = None,
-    ) -> tuple[list[dict[str, Any]], bool]:
+        stop_at_ids: set[str] | None = None,
+    ) -> tuple[list[dict[str, Any]], bool, bool]:
         """Up to `first` most recent detection nodes, fetched page by page,
-        plus whether more matching detections were left behind.
+        whether more matching detections were left behind, and whether paging
+        stopped because a page overlapped `stop_at_ids`.
+
+        With `stop_at_ids` (detection IDs already held from an earlier fetch),
+        paging stops after the first page that contains one of them, so only
+        the detections newer than that earlier fetch are requested.
 
         Without `period` this is a bounded recent sample. With `period` (an
         InputDuration, e.g. {"count": 24, "unit": "hour"}) it is every
@@ -450,10 +456,11 @@ class BirdWeatherClient:
         seen_cursors: set[str] = set()
         after = None
         has_more = False
+        overlapped = False
         for _ in range(max(0, math.ceil(first / _DETECTION_PAGE_SIZE))):
             variables: dict[str, Any] = {
                 "id": station_id,
-                "first": min(_DETECTION_PAGE_SIZE, first - len(nodes)),
+                "first": min(_DETECTION_PAGE_SIZE, max(first - len(nodes), 1)),
                 "after": after,
             }
             if classifications is not None:
@@ -472,15 +479,20 @@ class BirdWeatherClient:
                 has_more = False
                 break
             previous_count = len(nodes)
-            for index, node in enumerate(page):
+            page_ids: set[str] = set()
+            for node in page:
                 if node.get("id") is not None:
                     detection_id = str(node["id"])
+                    page_ids.add(detection_id)
                     if detection_id in seen_ids:
                         continue
                     seen_ids.add(detection_id)
                 nodes.append(node)
-                if len(nodes) >= first:
-                    return nodes, has_more or index < len(page) - 1
+            if stop_at_ids and page_ids & stop_at_ids:
+                overlapped = True
+                break
+            if len(nodes) >= first:
+                return nodes[:first], has_more or len(nodes) > first, False
             cursor = page_info.get("endCursor")
             if (
                 len(nodes) == previous_count
@@ -492,7 +504,7 @@ class BirdWeatherClient:
                 break
             seen_cursors.add(cursor)
             after = cursor
-        return nodes, has_more
+        return nodes, has_more and not overlapped, overlapped
 
     # --- pipeline-contract adapters --------------------------------------
     #
@@ -507,6 +519,7 @@ class BirdWeatherClient:
         first: int = 300,
         classifications: list[str] | None = None,
         period: dict[str, Any] | None = None,
+        stop_at_ids: set[str] | None = None,
     ) -> dict[str, Any]:
         """Recent detection events in the Haikubox raw-payload shape.
 
@@ -516,10 +529,11 @@ class BirdWeatherClient:
         ("bird" or "bat") and, for bats, the reported `behavior`.
         `classifications` limits the feed and `period` bounds it to a time
         window (see _fetch_detection_nodes). The result's `truncated` is True
-        when `first` cut the feed short of the whole window.
+        when `first` cut the feed short of the whole window, and `overlapped`
+        is True when `stop_at_ids` ended the paging early.
         """
-        nodes, truncated = await self._fetch_detection_nodes(
-            station_id, first, classifications, period
+        nodes, truncated, overlapped = await self._fetch_detection_nodes(
+            station_id, first, classifications, period, stop_at_ids
         )
         out: list[dict[str, Any]] = []
         for n in nodes:
@@ -532,6 +546,9 @@ class BirdWeatherClient:
                     "alpha": sp.get("alpha"),
                     "alpha6": sp.get("alpha6"),
                     "dt": n.get("timestamp"),
+                    # BirdWeather's detection ID, so a later poll can recognise
+                    # detections it already holds.
+                    "id": str(n["id"]) if n.get("id") is not None else None,
                     "image": sp.get("imageUrl"),
                     "audio": (n.get("soundscape") or {}).get("url"),
                     "confidence": n.get("confidence"),
@@ -545,7 +562,7 @@ class BirdWeatherClient:
                     **_species_attribution(sp),
                 }
             )
-        return {"detections": out, "truncated": truncated}
+        return {"detections": out, "truncated": truncated, "overlapped": overlapped}
 
     async def get_baseline_count(
         self, station_id: str, months: int = 1, limit: int = 200
