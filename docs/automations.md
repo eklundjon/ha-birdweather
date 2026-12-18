@@ -105,6 +105,6 @@ A separate option, **Only alert above confidence**, stops the triggers from firi
 
 The events are designed not to flood you:
 
-- **A new install is silent.** Setup fills in the station's species history from the first 24 hours of detections, so getting started doesn't send a burst of `new_species` events for birds the station already knew.
+- **A new install is silent.** Setup fills in the station's species history from everything BirdWeather has ever recorded for it, so getting started doesn't send a burst of `new_species` events for birds the station already knew, and a bird heard before the install doesn't count as new when it next appears. If BirdWeather can't be reached for that history during setup, the integration falls back to the last 24 hours and asks again on the next poll.
 - **Restarts are silent for `unusual_visitor` and `watched_species`.** The first poll after a restart only records what's currently around. It won't fire for every long-absent or watched bird already in the window.
 - **A bird that hangs around fires once.** A species heard across several polls fires on the poll where it first shows up in the recent window, not on every poll.

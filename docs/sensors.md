@@ -11,7 +11,7 @@ Each BirdWeather station gets one device in Home Assistant, and all of its entit
 | `sensor.daily_count` | Total detections in the last 24 hours, from BirdWeather's own count | None |
 | `sensor.daily_top_species` | Number of species heard in the last 24 hours | `detections` ranked by 24-hour count |
 | `sensor.notable_species` | The most notable bird of the last 24 hours. `unknown` if nothing was heard. | `detections` ranked by notability |
-| `sensor.new_species` | The most recent species heard for the first time at the station | `detections`, the last 50 first-time species; `lifetime_species_count` |
+| `sensor.new_species` | The most recent species heard for the first time at the station | `detections`, the last 50 first-time species; `lifetime_species_count`. Species heard before the integration was installed have no first-heard date, so they aren't listed. |
 | `sensor.yearly_top_species` | Number of species in the rarity baseline | `detections` ranked by baseline count |
 | `sensor.rarest_species` | Number of species heard in the last 7 days | `detections` ranked by rarity |
 | `sensor.lifetime_species` | Number of different species the station has ever heard | None |
@@ -26,7 +26,7 @@ With bat support on, four bat sensors are added, and `sensor.last_detection` can
 
 ### `sensor.lifetime_species`
 
-The station's life list: every different species it has ever heard. The number only goes up, because the record of first-heard species never shrinks. It's recorded in Home Assistant's long-term statistics, so a history graph shows it climbing over the months. The same number is on `new_species` as the `lifetime_species_count` attribute, for templates.
+The station's life list: every different species it has ever heard. The number only goes up, because the record of first-heard species never shrinks. It's recorded in Home Assistant's long-term statistics, so a history graph shows it climbing over the months. The same number is on `new_species` as the `lifetime_species_count` attribute, for templates. On a fresh install the life list starts from every species BirdWeather has recorded for the station, not only what is heard after setup.
 
 ### Activity and discovery sensors
 

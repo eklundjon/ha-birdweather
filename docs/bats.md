@@ -46,7 +46,7 @@ The cards show a bat's behavior under its name on the photo card, and among the 
 
 ## Automations
 
-- **New species** and **Watched species** fire for bats as they do for birds. The event's `classification` field tells them apart, and bat events carry the behavior fields. For a bat, `lifetime_species_count` counts bat species.
+- **New species** and **Watched species** fire for bats as they do for birds. A fresh install knows the bats heard in the last 24 hours, but not older ones (the station's full species history is fetched for birds only), so a bat heard earlier can fire **New species** the first time it returns. The event's `classification` field tells them apart, and bat events carry the behavior fields. For a bat, `lifetime_species_count` counts bat species.
 - **Bat activity started** (`bat_activity`) fires when bats are heard after at least 60 minutes without one. Its `count` is the number of bat detections since the previous one, and `quiet_minutes` is how long the quiet spell lasted. It doesn't fire for every bat, and it doesn't fire on the first poll after setup, when there's no earlier bat to measure from.
 - **Only alert above confidence** applies to bat events too. It compares the identification confidence, not `behavior_confidence`.
 - **Unusual visitor** stays birds-only, because it's based on rarity.
