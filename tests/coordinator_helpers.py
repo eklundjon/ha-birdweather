@@ -46,6 +46,7 @@ def make_client(
     sensors: dict[str, Any] | None = None,
     has_bats: bool = False,
     known_species: list[str] | None = None,
+    timezone: str | None = None,
 ) -> AsyncMock:
     """An AsyncMock BirdWeatherClient with canned poll responses."""
     client = AsyncMock()
@@ -64,6 +65,7 @@ def make_client(
     client.get_known_species = AsyncMock(
         return_value=known_species if known_species is not None else []
     )
+    client.get_station_timezone = AsyncMock(return_value=timezone)
     return client
 
 
@@ -97,6 +99,14 @@ def make_coordinator(
     c._diel_station = []
     c._diel_fetched_date = None
     c._stats_imported_date = None
+    c._station_tz = None
+    c._station_tz_checked_date = None
+    c._station_tz_warned = None
+    c._local_tz = None
+    c._station_timezone_generation = 0
+    c._detection_window = None
+    c._detections_truncated = False
+    c._detections_truncated_before = None
     c._event_buffer = []
     c._seen_species = {}
     c._sp_codes = {}

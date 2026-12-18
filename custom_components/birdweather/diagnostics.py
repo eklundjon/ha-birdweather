@@ -34,6 +34,7 @@ async def async_get_config_entry_diagnostics(
             "baseline_species_count": coordinator.baseline_species_count,
             "baseline_fetched_date": fetched.isoformat() if fetched else None,
             "lifetime_species_count": coordinator.lifetime_species_count,
+            "station_timezone": coordinator.station_timezone,
         },
         "data": coordinator.data,
     }

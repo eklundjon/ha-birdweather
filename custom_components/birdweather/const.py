@@ -33,12 +33,16 @@ RECENT_WINDOW_HOURS = 1
 CONF_RECENT_WINDOW_HOURS = "recent_window_hours"
 DAILY_WINDOW_HOURS = 24
 
-# How many recent detection events to pull per poll. BirdWeather's
-# detections(first:) returns newest-first; this is the ceiling we filter the
-# 1h/24h windows out of. Busy stations may need a time-bounded query later.
-DETECTION_FETCH_LIMIT = 300
+# The bird feed asks BirdWeather for every detection in the trailing
+# DAILY_WINDOW_HOURS (detections(period:), newest first, in pages of 100); the
+# recent (1h) view is cut out of it client-side. This is only a safety ceiling on
+# how many events one poll will pull, so an unusually busy station can't turn a
+# poll into dozens of requests. When it is hit, the oldest detections of the
+# window are the ones left out, and the coordinator reports it
+# (detections_truncated).
+DETECTION_SAFETY_LIMIT = 2000
 # Bats come from their own classification-filtered feed (one page), so a busy
-# night of bats can't crowd the birds out of DETECTION_FETCH_LIMIT.
+# night of bats can't crowd the birds out of the bird feed.
 BAT_FETCH_LIMIT = 100
 
 # Soft caps on the per-sensor list attributes (same rationale as Haikubox:

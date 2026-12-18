@@ -144,7 +144,7 @@ The integration keeps seven files per station in Home Assistant's `.storage` fol
 | `birdweather.<station_id>.seen_species` | When each species was first heard |
 | `birdweather.<station_id>.last_seen` | When each species was last heard |
 | `birdweather.<station_id>.yearly` | The rarity baseline (ranks from BirdWeather's top-species counts) |
-| `birdweather.<station_id>.seven_day` | Rarity records for each day, for the 7-day `rarest_species` list |
+| `birdweather.<station_id>.seven_day` | Rarity records for each day (days of the station's own time zone), for the 7-day `rarest_species` list |
 | `birdweather.<station_id>.recent_events` | The last 50 detections, for `last_detection` |
 | `birdweather.<station_id>.species_meta` | Details for each species (codes, scientific names, photo URLs, photo credits, reference links), plus the bats seen, by name |
 | `birdweather.<station_id>.last_by_class` | The newest bird and the newest bat, for `last_bird_detection` and `last_bat_detection` |
