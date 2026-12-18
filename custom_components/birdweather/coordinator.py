@@ -221,9 +221,12 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # confidence filter, kept between polls so later polls only fetch
         # what is newer. None until the first successful poll.
         self._detection_window: list[dict[str, Any]] | None = None
-        # True when the last poll hit DETECTION_SAFETY_LIMIT before the whole
-        # 24h window was fetched.
+        # True while the oldest part of the 24h window was left out because a
+        # fetch hit DETECTION_SAFETY_LIMIT. The detections left out are older
+        # than _detections_truncated_before (the oldest detection that fetch
+        # returned), so the gap has left the window once the cutoff passes it.
         self._detections_truncated = False
+        self._detections_truncated_before: datetime | None = None
 
         # Rolling buffer of the most-recent detection EVENTS (newest-first,
         # capped at LAST_DETECTION_EVENT_LIMIT), persisted. This backs
@@ -350,7 +353,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             stop_at_ids=known_ids or None,
         )
         fetched = list(raw.get("detections") or [])
-        if cached is not None and raw.get("overlapped"):
+        overlapped = cached is not None and bool(raw.get("overlapped"))
+        if overlapped:
             merged: list[dict[str, Any]] = []
             seen: set[str] = set()
             for item in [*fetched, *cached]:
@@ -363,8 +367,26 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             window = merged
         else:
             window = fetched
-            self._note_truncation(bool(raw.get("truncated")))
-        threshold = datetime.now(UTC) - timedelta(hours=DAILY_WINDOW_HOURS)
+        now = datetime.now(UTC)
+        threshold = now - timedelta(hours=DAILY_WINDOW_HOURS)
+        if not overlapped:
+            # A fetch that didn't overlap replaced the cache, so its own
+            # truncation decides: truncated means everything older than its
+            # oldest detection is missing.
+            if raw.get("truncated"):
+                stamps = [
+                    dt for item in fetched if (dt := _parse_dt(item.get("dt"))) is not None
+                ]
+                self._detections_truncated_before = min(stamps) if stamps else now
+            else:
+                self._detections_truncated_before = None
+        elif (
+            self._detections_truncated_before is not None
+            and threshold >= self._detections_truncated_before
+        ):
+            # The missing tail of the truncated fetch has aged out.
+            self._detections_truncated_before = None
+        self._note_truncation(self._detections_truncated_before is not None)
         window = [
             item
             for item in window
@@ -374,8 +396,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return {"detections": list(window)}
 
     def _note_truncation(self, truncated: bool) -> None:
-        """Record whether the detection feed hit its safety limit, logging the
-        change once rather than on every poll."""
+        """Record whether the 24h window is missing its oldest detections,
+        logging the change once rather than on every poll."""
         if truncated and not self._detections_truncated:
             _LOGGER.warning(
                 "The station has more than %d detections in the last %d hours; "

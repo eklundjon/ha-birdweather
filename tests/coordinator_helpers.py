@@ -106,6 +106,7 @@ def make_coordinator(
     c._station_timezone_generation = 0
     c._detection_window = None
     c._detections_truncated = False
+    c._detections_truncated_before = None
     c._event_buffer = []
     c._seen_species = {}
     c._sp_codes = {}

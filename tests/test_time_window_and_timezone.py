@@ -583,3 +583,84 @@ async def test_statistics_backfill_gets_the_station_timezone() -> None:
 
     backfill.assert_awaited_once()
     assert backfill.await_args.args[-1] == "Pacific/Auckland"
+
+
+# ---- the truncation flag across incremental polls ---------------------------- #
+
+
+async def test_truncated_flag_stays_while_the_missing_tail_is_in_the_window(freezer) -> None:
+    freezer.move_to("2026-12-18 12:00:00+00:00")
+    now = datetime.now(UTC)
+    # The full fetch hit the safety limit; its oldest detection is 20 hours old,
+    # so older detections of the window are missing.
+    oldest = _identified("old", "Barred Owl", now - timedelta(hours=20))
+    newest = _identified("a", "American Robin", now - timedelta(minutes=5))
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": [newest, oldest], "truncated": True}
+    )
+    coord = make_coordinator(client=client)
+    assert (await coord._async_update_data())["detections_truncated"] is True
+
+    freezer.move_to("2026-12-18 13:00:00+00:00")  # cutoff 11:00 on the 17th, tail still inside
+    client.get_raw_detections.return_value = {
+        "detections": [newest, oldest], "truncated": False, "overlapped": True,
+    }
+    assert (await coord._async_update_data())["detections_truncated"] is True
+
+
+async def test_truncated_flag_clears_once_the_missing_tail_ages_out(freezer) -> None:
+    freezer.move_to("2026-12-18 12:00:00+00:00")
+    now = datetime.now(UTC)
+    oldest = _identified("old", "Barred Owl", now - timedelta(hours=20))  # 16:00 on the 17th
+    newest = _identified("a", "American Robin", now - timedelta(minutes=5))
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": [newest, oldest], "truncated": True}
+    )
+    coord = make_coordinator(client=client)
+    assert (await coord._async_update_data())["detections_truncated"] is True
+
+    freezer.move_to("2026-12-18 16:00:00+00:00")  # cutoff reaches 16:00 on the 17th
+    client.get_raw_detections.return_value = {
+        "detections": [newest], "truncated": False, "overlapped": True,
+    }
+    assert (await coord._async_update_data())["detections_truncated"] is False
+    assert coord._detections_truncated_before is None
+
+
+async def test_incremental_poll_that_hits_the_safety_limit_marks_truncated(hass, freezer) -> None:
+    freezer.move_to("2026-12-18 12:00:00+00:00")
+    now = datetime.now(UTC)
+    held = _identified("a", "American Robin", now - timedelta(hours=2))
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": [held], "truncated": False}
+    )
+    coord = make_coordinator(hass, client=client)
+    assert (await coord._async_update_data())["detections_truncated"] is False
+
+    # A burst of new detections: paging reaches the safety limit without
+    # meeting a held detection, so the oldest part of the window is missing.
+    burst = [
+        _identified(f"n{i}", "Blue Jay", now - timedelta(minutes=i + 1))
+        for i in range(5)
+    ]
+    client.get_raw_detections.return_value = {
+        "detections": burst, "truncated": True, "overlapped": False,
+    }
+    assert (await coord._async_update_data())["detections_truncated"] is True
+    assert coord._detections_truncated_before == now - timedelta(minutes=5)
+
+
+async def test_untruncated_full_fetch_clears_the_truncated_flag(freezer) -> None:
+    freezer.move_to("2026-12-18 12:00:00+00:00")
+    now = datetime.now(UTC)
+    held = _identified("a", "American Robin", now - timedelta(hours=2))
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": [held], "truncated": True}
+    )
+    coord = make_coordinator(client=client)
+    assert (await coord._async_update_data())["detections_truncated"] is True
+
+    client.get_raw_detections.return_value = {
+        "detections": [held], "truncated": False, "overlapped": False,
+    }
+    assert (await coord._async_update_data())["detections_truncated"] is False
