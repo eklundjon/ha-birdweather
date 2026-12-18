@@ -93,7 +93,7 @@ The API returns at most 100 detections per request, whatever `first` asks for, s
 
 `get_known_species` is one all-time `topSpecies` request for the station's birds (`classifications: ["avian"]`, from 2015-01-01 to today, `limit: 2000`). It returns names only: BirdWeather doesn't expose when a species was first heard. The coordinator makes it only while `seen_species` is empty, so a restart with a saved log never repeats it, and it is retried on the next poll if it fails. `topSpecies` takes a limit rather than a cursor, and the limit is far above any station's life list, so there is nothing to page through.
 
-The names go into `seen_species` after the last 24 hours have been recorded with their real first-heard times. A species that only appears in the history is stored with an empty time. It counts as known, so it can't fire `new_species`, and it counts toward `lifetime_species_count` and the watch-list picker, but it isn't listed on `new_species`, which only shows first-time species with a date.
+The names go into `seen_species` after the last 24 hours have been recorded with their real first-heard times. Names in the current poll's recent window (birds and bats) are skipped when the history is folded in, so if a species turns up in that window after an earlier history request failed, the live check still handles it and fires `new_species`. A species that only appears in the history is stored with an empty time. It counts as known, so it can't fire `new_species`, and it counts toward `lifetime_species_count` and the watch-list picker, but it isn't listed on `new_species`, which only shows first-time species with a date.
 
 ## Native aggregates (overview)
 
@@ -136,7 +136,7 @@ At the default interval that's a handful of requests every 10 minutes (the detec
 | The detection feed fails (a network or GraphQL error) | `_async_update_data` raises `UpdateFailed`, and the entities are unavailable until the next good poll |
 | The detection feed fails with a `Retry-After` header (usually a `429`) | Same, and on Home Assistant 2025.12 and later the next poll waits as long as the header asks, capped at an hour. A delay shorter than the poll interval is ignored, since Home Assistant would otherwise poll sooner than usual. |
 | The rarity baseline query fails | Logged, and the saved baseline is kept. On the very first poll, with no saved baseline, it raises `UpdateFailed` instead, so rarity isn't scored against nothing. |
-| The species history query fails on a fresh install | Logged. The 24-hour seed stands, so nothing fires wrongly during that poll, and the history is requested again on the next one. If Home Assistant restarts before it succeeds, the history is not requested again. |
+| The species history query fails on a fresh install | Logged. The 24-hour seed stands, so nothing fires wrongly during that poll, and the history is requested again on the next one. Whether the history has been folded in is saved as `history_seeded` in `species_meta`, so if Home Assistant restarts before it succeeds, the history is requested again on the next poll. |
 | The overview, sensors, time-of-day or history query fails | Logged, and the affected sensors keep their previous value (or `unknown`). The rest of the poll still completes. |
 
 Failed requests aren't retried within a poll. The next poll tries again. `BirdWeatherError` covers both network errors and GraphQL `errors`, so callers only handle one kind of exception.

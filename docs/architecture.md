@@ -93,7 +93,7 @@ The saved files are loaded once, earlier, in `_async_setup` (the coordinator's s
 The poll runs one step at a time (no `asyncio.gather`), which keeps the order of dependencies obvious:
 
 - the rarity baseline (refreshed once a day) has to exist before anything is scored for rarity
-- on a fresh install, the 24-hour list and then the station's full species history fill in `seen_species` before the recent window is checked for new species. The history comes from one `get_known_species` request, made only while the saved log is empty (and retried on the next poll if it fails), so a bird the station heard last month isn't announced as new the first time it turns up after setup
+- on a fresh install, the 24-hour list and then the station's full species history fill in `seen_species` before the recent window is checked for new species. The history comes from one `get_known_species` request, made until `history_seeded` is saved in `species_meta` (and retried on the next poll if it fails, even across a restart), so a bird the station heard last month isn't announced as new the first time it turns up after setup
 - notability is scored last, so its recency part sees the whole 24-hour list
 
 ### Why everything funnels through one dict
