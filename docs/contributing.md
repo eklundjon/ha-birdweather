@@ -51,6 +51,8 @@ The tests in `tests/` are roughly one file per module:
 - `test_coordinator_pure.py`: the `normalize` helpers
 - `test_coordinator_update.py` and `test_coordinator_events.py`: the poll and the automation events
 - `test_coordinator_bats.py`: bat support
+- `test_coordinator_first_of_day.py`: the `first_of_day` event (local midnight, restarts, time zones)
+- `test_blueprints.py`: the blueprints staying in step with the device triggers
 - `test_statistics.py`, `test_config_flow.py`, `test_advanced_options.py`, `test_device_trigger.py`, `test_diagnostics.py` and `test_store_migration.py`
 - `test_entry_setup.py`: setting up a whole entry
 - `test_card_resources.py`: keeping the cards' dashboard resources current
@@ -64,7 +66,7 @@ node --test "tests/js/*.test.mjs"
 
 ### How the tests build a coordinator
 
-The coordinator's `__init__` sets up an aiohttp session, the GraphQL client, seven `Store` objects and the `DataUpdateCoordinator` base. Most tests don't need all of that, so two helpers keep them light:
+The coordinator's `__init__` sets up an aiohttp session, the GraphQL client, eight `Store` objects and the `DataUpdateCoordinator` base. Most tests don't need all of that, so two helpers keep them light:
 
 - **`tests/coordinator_helpers.py`**: `make_coordinator(hass=None, ...)` builds a `BirdWeatherCoordinator` with `__new__` (skipping `__init__`) and sets only what the code under test uses, with fakes that always behave the same (`FakeStore`) and a stubbed client. `make_client(...)` returns an `AsyncMock` client with canned answers for each poll query (baseline, detections, overview, time of day, sensors), so a whole `_async_update_data` runs without the network.
 - **`tests/conftest.py`**: turns on `enable_custom_integrations` for every test so HA will load the integration (pytest-homeassistant does that anyway, PHACC doesn't), and has a `bypass_frontend_setup` fixture that stubs out `frontend`. The integration depends on `frontend` to register its cards, but the real frontend needs the large `home-assistant-frontend` package, which neither test package includes, and the tests don't touch the UI anyway. Its `hass_config_dir` gives each test an empty config directory under pytest's `tmp_path`, so files the tests write don't end up in `tests/testing_config` in the repo. PHACC has no such fixture, so in the minimum job the tests share one directory inside that package, and a test that writes files has to cope with what an earlier test left there.

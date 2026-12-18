@@ -1,0 +1,64 @@
+blueprint:
+  name: BirdWeather — First of the day notification
+  description: >
+    Send a mobile push notification (with the bird's photo) the first time each
+    species is heard at your BirdWeather station each day. Fires off the
+    integration's `first_of_day` device trigger, which resets at the station's
+    local midnight, so it's a good fit for a daily "who showed up" feed.
+    Restarting Home Assistant mid-day doesn't repeat a species already announced
+    that day. Tip: on a busy station this can be a lot of notifications, so you
+    may prefer to send it to a quiet channel or a dashboard instead.
+  domain: automation
+  source_url: https://github.com/eklundjon/ha-birdweather/blob/main/blueprints/automation/birdweather/first_of_day_notification.yaml
+  author: ha-birdweather
+  input:
+    birdweather_device:
+      name: BirdWeather station
+      description: The BirdWeather station to watch for the day's first detections.
+      selector:
+        device:
+          filter:
+            integration: birdweather
+    notify_device:
+      name: Device to notify
+      description: >
+        Device running the official Home Assistant app. It will receive the
+        push notification, including the bird's photo when one is available.
+      selector:
+        device:
+          filter:
+            integration: mobile_app
+    notification_title:
+      name: Notification title
+      description: Title of the push notification.
+      default: First of the day!
+    notification_message:
+      name: Notification message
+      description: >
+        Body of the push notification. The bird's common name is available as
+        {{ species }} and the station name as {{ device_name }}.
+      default: "{{ species }} was just heard at {{ device_name }} for the first time today."
+
+mode: queued
+
+triggers:
+  - trigger: device
+    domain: birdweather
+    device_id: !input birdweather_device
+    type: first_of_day
+
+variables:
+  species: "{{ trigger.event.data.species }}"
+  scientific_name: "{{ trigger.event.data.scientific_name }}"
+  device_name: "{{ trigger.event.data.device_name }}"
+  image_url: "{{ trigger.event.data.image_url }}"
+
+actions:
+  - alias: Send the first-of-the-day notification
+    domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: !input notification_title
+    message: !input notification_message
+    data: >
+      {{ {'image': image_url, 'attachment': {'url': image_url}} if image_url else {} }}

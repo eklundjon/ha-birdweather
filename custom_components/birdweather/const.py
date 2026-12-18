@@ -82,7 +82,14 @@ TRIGGER_NEW_SPECIES = "new_species"
 TRIGGER_UNUSUAL_VISITOR = "unusual_visitor"
 TRIGGER_WATCHED_SPECIES = "watched_species"  # a user-chosen species was detected
 TRIGGER_BAT_ACTIVITY = "bat_activity"  # bats heard again after a quiet spell
-TRIGGER_TYPES = (TRIGGER_NEW_SPECIES, TRIGGER_UNUSUAL_VISITOR, TRIGGER_WATCHED_SPECIES)
+# A species' first detection of the station's local day (resets at local midnight).
+TRIGGER_FIRST_OF_DAY = "first_of_day"
+TRIGGER_TYPES = (
+    TRIGGER_NEW_SPECIES,
+    TRIGGER_UNUSUAL_VISITOR,
+    TRIGGER_WATCHED_SPECIES,
+    TRIGGER_FIRST_OF_DAY,
+)
 # Offered only on stations with bat support turned on.
 BAT_TRIGGER_TYPES = (TRIGGER_BAT_ACTIVITY,)
 
