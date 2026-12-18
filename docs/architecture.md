@@ -122,7 +122,7 @@ The rarity baseline (`topSpecies`), the time-of-day activity, and the date stati
 | `birdweather.<id>.species_meta` | `_async_setup` | the per-species details that rarely change (codes, scientific names, photo URLs, photo credits, reference links), plus `bats`: each bat seen, by name, with its photo and links (bats have no eBird code to look the other details up by) |
 | `birdweather.<id>.last_by_class` | `_async_setup` | the newest bird and newest bat detection, kept apart from the event buffer so a night of bats can't push out the last bird |
 
-Only an empty or missing `seen_species` file is seeded from the station's history. An existing file is never rewritten from it, so upgrading doesn't change what a long-running install has recorded.
+The station's history is folded into `seen_species` until `history_seeded` is saved as true in `species_meta`. An existing install with a saved `seen_species` log and no `history_seeded` flag counts as already seeded and is not seeded from the history, so upgrading doesn't change what a long-running install has recorded. Folding the history in only adds species that aren't in the log yet; it never rewrites entries already there.
 
 Each file is only written when its data changes, tracked with a dirty flag. The split is on purpose. Home Assistant's `Store` rewrites the whole file on any change, so the busy files (`last_seen`, `seven_day`, `recent_events`) and the irreplaceable `seen_species` are kept apart from the per-species details, which only change when a species is heard for the first time. Those details share one file, `species_meta`, so a new species costs one write instead of five.
 
