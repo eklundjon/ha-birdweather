@@ -13,4 +13,4 @@
 # When it rises past what `latest-python` in test.yml and .python-version give,
 # raise both together. Dependabot resolves with .python-version, so it won't
 # propose a release that needs a newer Python than that file says.
-pytest-homeassistant==2026.12.0
+pytest-homeassistant==2026.12.1
