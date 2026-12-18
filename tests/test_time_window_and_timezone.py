@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -564,3 +566,20 @@ async def test_history_seed_asks_for_the_fallback_zone_day_when_utc_is_ahead(
         "today": datetime.now(dt_util.get_default_time_zone()).date()
     }
     assert client.get_known_species.await_args.kwargs["today"].isoformat() == "2026-12-17"
+
+
+async def test_statistics_backfill_gets_the_station_timezone() -> None:
+    from unittest.mock import patch
+
+    client = make_client(baseline=_BASELINE, timezone="Pacific/Auckland")
+    client.get_overview.return_value = {"history_earliest": "2026-01-01T00:00:00Z"}
+    coord = make_coordinator(client=client)
+    coord.hass = SimpleNamespace(config=SimpleNamespace(components={"recorder"}))
+    with patch(
+        "custom_components.birdweather.coordinator.async_import_history_statistics",
+        new_callable=AsyncMock,
+    ) as backfill:
+        await coord._async_update_data()
+
+    backfill.assert_awaited_once()
+    assert backfill.await_args.args[-1] == "Pacific/Auckland"

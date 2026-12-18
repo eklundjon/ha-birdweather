@@ -26,6 +26,7 @@ async def async_import_history_statistics(
     device_name: str,
     today: date,
     earliest_iso: str,
+    timezone: str | None = None,
 ) -> None:
     """Backfill HA long-term statistics with the station's true daily history
     from its first recorded day to today: detection totals (a cumulative `sum`)
@@ -50,7 +51,9 @@ async def async_import_history_statistics(
         earliest = datetime.fromisoformat(earliest_iso).date()
     except (TypeError, ValueError):
         return
-    history = await client.get_daily_history(station_id, earliest, today)
+    history = await client.get_daily_history(
+        station_id, earliest, today, timezone=timezone
+    )
     if not history:
         return
 

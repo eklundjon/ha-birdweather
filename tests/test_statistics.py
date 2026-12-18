@@ -58,3 +58,16 @@ async def test_empty_history_is_noop(hass: HomeAssistant) -> None:
             hass, client, "1", "X", date(2026, 6, 2), "2026-06-01T00:00:00Z"
         )
     add.assert_not_called()
+
+
+async def test_backfill_passes_the_timezone_to_daily_history(hass: HomeAssistant) -> None:
+    client = AsyncMock()
+    client.get_daily_history = AsyncMock(return_value=[])
+    with patch(_ADD):
+        await async_import_history_statistics(
+            hass, client, "1", "X", date(2026, 6, 2), "2026-06-01T00:00:00Z",
+            "Pacific/Auckland",
+        )
+    client.get_daily_history.assert_awaited_once_with(
+        "1", date(2026, 6, 1), date(2026, 6, 2), timezone="Pacific/Auckland"
+    )

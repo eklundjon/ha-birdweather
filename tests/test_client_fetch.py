@@ -737,3 +737,22 @@ async def test_empty_stop_set_fetches_the_whole_window() -> None:
     )
     assert len(session.requests) == 2
     assert result["overlapped"] is False
+
+
+async def test_daily_history_period_carries_the_timezone() -> None:
+    session = _PagedSession([{"dailyDetectionCounts": []}])
+    await BirdWeatherClient(session).get_daily_history(
+        "1", date(2026, 6, 1), date(2026, 6, 2), timezone="Pacific/Auckland"
+    )
+    assert session.requests[0]["variables"] == {
+        "id": "1",
+        "period": {"from": "2026-06-01", "to": "2026-06-02", "timezone": "Pacific/Auckland"},
+    }
+
+
+async def test_daily_history_without_a_timezone_leaves_the_period_untouched() -> None:
+    session = _PagedSession([{"dailyDetectionCounts": []}])
+    await BirdWeatherClient(session).get_daily_history("1", date(2026, 6, 1), date(2026, 6, 2))
+    assert session.requests[0]["variables"]["period"] == {
+        "from": "2026-06-01", "to": "2026-06-02",
+    }

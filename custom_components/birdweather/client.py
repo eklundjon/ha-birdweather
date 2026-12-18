@@ -770,18 +770,26 @@ class BirdWeatherClient:
         return {"by_species": by_species, "station": station}
 
     async def get_daily_history(
-        self, station_id: str, from_date: date, to_date: date
+        self,
+        station_id: str,
+        from_date: date,
+        to_date: date,
+        timezone: str | None = None,
     ) -> list[dict[str, Any]]:
         """True per-day history over [from_date, to_date], one row per day:
         `{"date": "YYYY-MM-DD", "total": int, "species": int}` where `species`
         is that day's richness (distinct species heard). For the long-term
-        statistics backfill."""
+        statistics backfill.
+
+        `from_date` and `to_date` are dates in the station's own time zone, so
+        `timezone` (an IANA name) goes into the period: BirdWeather then reads
+        the dates as days of that zone rather than of its default zone."""
+        period: dict[str, Any] = {"from": from_date.isoformat(), "to": to_date.isoformat()}
+        if timezone:
+            period["timezone"] = timezone
         data = await self._query(
             _DAILY_HISTORY_QUERY,
-            {
-                "id": station_id,
-                "period": {"from": from_date.isoformat(), "to": to_date.isoformat()},
-            },
+            {"id": station_id, "period": period},
         )
         out: list[dict[str, Any]] = []
         for row in data.get("dailyDetectionCounts") or []:

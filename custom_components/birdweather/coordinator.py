@@ -847,7 +847,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._stats_imported_date = today
             elif overview.get("history_earliest"):
                 try:
-                    await self._import_history_statistics(today, overview["history_earliest"])
+                    await self._import_history_statistics(
+                        today, overview["history_earliest"], _timezone_name(local_tz)
+                    )
                     self._stats_imported_date = today
                 except (aiohttp.ClientError, BirdWeatherError) as err:
                     _LOGGER.warning("Could not import history statistics: %s", err)
@@ -1330,7 +1332,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         attr = self._image_attr.get(sp_code) or {}
         return {k: attr.get(k) for k in _ATTR_KEYS}
 
-    async def _import_history_statistics(self, today: date, earliest_iso: str) -> None:
+    async def _import_history_statistics(
+        self, today: date, earliest_iso: str, timezone: str | None = None
+    ) -> None:
         """Thin wrapper over statistics.async_import_history_statistics (keeps the
         recorder backfill — and its lazy recorder imports — out of this module)."""
         await async_import_history_statistics(
@@ -1340,6 +1344,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.device_name,
             today,
             earliest_iso,
+            timezone,
         )
 
     def _links_for(
