@@ -71,6 +71,9 @@ from .const import (
     NOTABILITY_WINDOW_HOURS,
     RARITY_PERIOD_MONTHS,
     RECENT_WINDOW_HOURS,
+    SPECIES_LOG_GRACE_HOURS,
+    SPECIES_LOG_PURGE_MIN,
+    SPECIES_LOG_PURGE_SHARE,
     TRIGGER_BAT_ACTIVITY,
     TRIGGER_FIRST_OF_DAY,
     TRIGGER_NEW_SPECIES,
@@ -251,6 +254,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Long-term statistics backfill — imported once per calendar day.
         self._stats_imported_date: date | None = None
+        # Whether the "looks like a deleted history" warning has been logged
+        # for the current mismatch (reset once the log and BirdWeather agree).
+        self._purge_warned = False
 
         # The station's own time zone (BirdWeather's Station.timezone). None
         # until resolved, or when it is missing or invalid, in which case day
@@ -1307,6 +1313,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.warning("Could not fetch station overview: %s", err)
                 overview = {}
             self._cached_overview = overview
+            known = overview.get("known_species")
+            if known is not None and self._reconcile_species_log(set(known), now):
+                await self._store.async_save(self._seen_species)
         else:
             overview = self._cached_overview
 
@@ -1682,6 +1691,58 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 **{k: ev.get(k) for k in ("behavior", "behavior_code", "behavior_confidence")},
             })
         return result
+
+    def _reconcile_species_log(self, known: set[str], now: datetime) -> bool:
+        """Drop birds BirdWeather no longer lists from the species log.
+
+        Station owners delete misidentified detections, and BirdWeather's lists
+        then forget the species, but the log kept it: the species could never
+        fire new_species again, and lifetime_species_count crept above the
+        Lifetime species sensor. `known` is every bird species BirdWeather
+        still lists for the station.
+
+        Only birds are checked (the lists are birds only), and only entries
+        first heard at least SPECIES_LOG_GRACE_HOURS ago, so a species just
+        heard isn't dropped before BirdWeather's lists catch up. An undated
+        entry came from BirdWeather's history, so it counts as old. If more
+        than SPECIES_LOG_PURGE_SHARE of the log (and at least
+        SPECIES_LOG_PURGE_MIN species) would go at once, the station's history
+        was most likely deleted: the log is kept and a warning is logged once.
+        Returns whether the log changed.
+        """
+        cutoff = now - timedelta(hours=SPECIES_LOG_GRACE_HOURS)
+        gone = [
+            sp
+            for sp, first_seen in self._seen_species.items()
+            if sp not in known
+            and not self._is_bat(sp)
+            and ((heard := _parse_dt(first_seen)) is None or heard < cutoff)
+        ]
+        if not gone:
+            self._purge_warned = False
+            return False
+        birds = self.lifetime_species_count
+        if len(gone) >= SPECIES_LOG_PURGE_MIN and len(gone) > birds * SPECIES_LOG_PURGE_SHARE:
+            if not self._purge_warned:
+                self._purge_warned = True
+                _LOGGER.warning(
+                    "%d of the %d species in %s's log are no longer in BirdWeather's "
+                    "history. If the station's history was deleted, remove and re-add "
+                    "the entry to start the log over (see the troubleshooting docs)",
+                    len(gone),
+                    birds,
+                    self.device_name,
+                )
+            return False
+        for sp in gone:
+            del self._seen_species[sp]
+        _LOGGER.info(
+            "Removed %d species BirdWeather no longer lists from %s's log: %s",
+            len(gone),
+            self.device_name,
+            ", ".join(sorted(gone)),
+        )
+        return True
 
     def _is_bat(self, species: str) -> bool:
         """Whether a name in the first-seen log is a bat."""

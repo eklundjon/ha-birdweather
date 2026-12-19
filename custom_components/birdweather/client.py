@@ -131,6 +131,12 @@ query stationTopSpecies($id: ID!, $ids: [ID!], $period: InputDuration, $limit: I
 # trailing 1-day window (true counts, not a sample); `baseline` a trailing 30-day
 # total for the "typical day"; `life` an all-time distinct-species count; and the
 # `recent` vs `hist` topSpecies sets diff to find species first heard recently.
+# Row limits on the overview's new-species lists (written into the query
+# below; a test keeps them in step). A list that comes back full may be cut
+# short, so the all-time names built from them are withheld.
+_RECENT_SPECIES_LIMIT = 1000
+_HIST_SPECIES_LIMIT = 2000
+
 _OVERVIEW_QUERY = """
 query stationOverview(
   $id: ID!
@@ -775,6 +781,7 @@ class BirdWeatherClient(BirdWeatherSource):
                     names.add(cn)
             return names
 
+        recent_names, hist_names = _names("recent"), _names("hist")
         return {
             # Full tz-aware ISO timestamp of the station's first-ever detection.
             "history_earliest": st.get("earliestDetectionAt") or None,
@@ -784,7 +791,16 @@ class BirdWeatherClient(BirdWeatherSource):
             "typical_daily": (
                 round(baseline_det / baseline_days, 1) if baseline_det else None
             ),
-            "new_species_window": len(_names("recent") - _names("hist")),
+            "new_species_window": len(recent_names - hist_names),
+            # Every bird species BirdWeather still lists for the station (recent
+            # and hist meet without a gap), for reconciling the species log;
+            # None when either list may have been cut short.
+            "known_species": (
+                sorted(recent_names | hist_names)
+                if len(data.get("recent") or []) < _RECENT_SPECIES_LIMIT
+                and len(data.get("hist") or []) < _HIST_SPECIES_LIMIT
+                else None
+            ),
             "today_top": _top("todayTop", BIRD),
             "bat_today_total": int((data.get("batToday") or {}).get("detections") or 0),
             "bat_today_top": _top("batTop", BAT),

@@ -571,6 +571,13 @@ class BirdWeatherRestClient(BirdWeatherSource):
                 round(baseline_det / baseline_days, 1) if baseline_det else None
             ),
             "new_species_window": len(new_names),
+            # Every bird species the station's all-time list holds, for
+            # reconciling the species log; None when the list may be cut short.
+            "known_species": (
+                sorted({r["commonName"] for r in all_rows if r.get("commonName")})
+                if len(all_rows) < _SPECIES_SET_LIMIT
+                else None
+            ),
             "today_top": _top(today_rows, BIRD),
             "bat_today_total": bat_stats["detections"],
             "bat_today_top": _top(bat_rows, BAT),

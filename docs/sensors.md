@@ -28,7 +28,7 @@ With bat support on, four bat sensors are added, and `sensor.last_detection` can
 
 ### `sensor.lifetime_species`
 
-The station's life list: every different species it has ever heard. The number only goes up, because the record of first-heard species never shrinks. It's recorded in Home Assistant's long-term statistics, so a history graph shows it climbing over the months. The same number is on `new_species` as the `lifetime_species_count` attribute, for templates. On a fresh install the life list starts from every species BirdWeather has recorded for the station, not only what is heard after setup.
+The station's life list: every different species it has ever heard, as BirdWeather counts it. It can drop when the station's owner deletes detections, e.g. a misidentified species. It's recorded in Home Assistant's long-term statistics, so a history graph shows it climbing over the months. The same number is on `new_species` as the `lifetime_species_count` attribute, for templates. On a fresh install the life list starts from every species BirdWeather has recorded for the station, not only what is heard after setup.
 
 ### Activity and discovery sensors
 
