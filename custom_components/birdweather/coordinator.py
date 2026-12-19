@@ -1861,7 +1861,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             sp = d["species"]
             existing = today_map.get(sp)
             if existing is None or d.get("rarity_score", 0) >= existing.get("rarity_score", 0):
-                today_map[sp] = {
+                # >= so an equally rare sighting still refreshes count and
+                # last_seen; saved only when the row actually changes.
+                row = {
                     "species": sp,
                     "sp_code": d.get("sp_code", ""),
                     "scientific_name": d.get("scientific_name", ""),
@@ -1870,7 +1872,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "count": d.get("count", 0),
                     "last_seen": d.get("last_seen"),
                 }
-                dirty = True
+                if row != existing:
+                    today_map[sp] = row
+                    dirty = True
 
         self._seven_day_data[today_str] = list(today_map.values())
 

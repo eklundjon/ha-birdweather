@@ -196,6 +196,29 @@ async def test_seven_day_window_uses_local_dates() -> None:
     assert "2026-12-07" in coord._seven_day_data
 
 
+async def test_seven_day_store_is_saved_only_when_a_row_changes() -> None:
+    coord = make_coordinator(client=make_client(baseline=_BASELINE))
+    coord._seven_day_store.async_save = AsyncMock()  # type: ignore[method-assign]
+    today = datetime(2026, 12, 12).date()
+    sighting = {
+        "species": "American Robin", "sp_code": "amerob", "scientific_name": "T. m.",
+        "rarity_score": 0.5, "yearly_rank": 3, "count": 4,
+        "last_seen": "2026-12-12T08:00:00-06:00",
+    }
+    await coord._update_seven_day([sighting], today)
+    assert coord._seven_day_store.async_save.await_count == 1
+
+    # The same poll again: nothing to save.
+    await coord._update_seven_day([dict(sighting)], today)
+    assert coord._seven_day_store.async_save.await_count == 1
+
+    # Equally rare, heard again: count and last_seen refresh and are saved.
+    again = {**sighting, "count": 5, "last_seen": "2026-12-12T09:00:00-06:00"}
+    await coord._update_seven_day([again], today)
+    assert coord._seven_day_store.async_save.await_count == 2
+    assert coord._seven_day_data["2026-12-12"][0]["count"] == 5
+
+
 async def test_timezone_is_looked_up_once() -> None:
     client = make_client(baseline=_BASELINE, timezone="Europe/Berlin")
     coord = make_coordinator(client=client)
