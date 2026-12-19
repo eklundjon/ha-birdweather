@@ -645,6 +645,8 @@ async def test_overview_periods_carry_the_timezone() -> None:
     assert periods["recent"] == {
         "from": "2026-11-13", "to": "2026-12-13", "timezone": "Pacific/Auckland",
     }
+    # hist ends the day before recent starts, so the cutoff day isn't in both.
+    assert periods["hist"]["to"] == "2026-11-12"
 
 
 async def test_overview_without_a_timezone_leaves_periods_untouched() -> None:

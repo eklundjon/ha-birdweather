@@ -104,7 +104,7 @@ BirdWeather stores every station's time zone (`station.timezone`, an IANA name s
 
 - the once-a-day refreshes (rarity baseline, time of day, statistics backfill) run when the station's date changes, not when the UTC date changes
 - the 7-day `rarest_species` list is keyed by the station's dates, so a late-evening detection stays in the day it was heard
-- the overview's from/to windows (the new-species window and lifetime comparison) are sent with that `timezone`, so BirdWeather reads the dates as days of that zone
+- the overview's from/to windows (the new-species window and lifetime comparison) are sent with that `timezone`, so BirdWeather reads the dates as days of that zone. Note that with a `timezone`, BirdWeather's `to` also takes in the following day (`from: D, to: D` covers D and D+1; without one it covers D only). A `to` of today just runs into the future, and `hist` is set up so the new-species window has no gap whether or not that changes.
 
 The zone falls back in this order: the station's own zone, Home Assistant's configured time zone, then UTC. On the REST path `get_station_timezone` returns null, so Home Assistant's zone (then UTC) applies for as long as the entry stays on REST. A zone BirdWeather reports that Python can't resolve is logged once and skipped. If the lookup itself fails (a network blip), the poll carries on with the fallback and tries again on the next poll; a reply with no usable zone (missing, empty or invalid) is asked for again once per local day, so a zone BirdWeather fixes later is picked up without a reload. The zone in use is in the diagnostics as `station_timezone` (`null` means the fallback).
 
@@ -181,7 +181,7 @@ The diagnostics download shows whether live detections are on and whether the so
 - today's detection total and species count
 - a total over the baseline period, for `activity_level`'s typical day
 - the lifetime species count
-- the species that are new within the new-species window
+- the species that are new within the new-species window: heard since the cutoff date (`recent`) and never before it (`hist`, which ends the day before the cutoff)
 - the day's top species, with photos
 - `earliestDetectionAt`
 
