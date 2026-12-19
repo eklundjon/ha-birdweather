@@ -464,6 +464,15 @@ class BirdWeatherClient(BirdWeatherSource):
             ) from err
         except aiohttp.ClientError as err:
             raise BirdWeatherError(f"transport error: {err}") from err
+        except TimeoutError:
+            # Home Assistant's shared session times out only after 5 minutes.
+            raise BirdWeatherError("transport error: request timed out") from None
+        except ValueError as err:
+            # Labelled JSON but not valid JSON (or not valid in its charset).
+            raise BirdWeatherError(f"invalid JSON reply: {err}") from err
+        if not isinstance(payload, dict):
+            # resp.json() returns None for an empty body.
+            raise BirdWeatherError("unexpected response")
         if payload.get("errors"):
             raise BirdWeatherError(str(payload["errors"]))
         return payload["data"]
@@ -517,7 +526,7 @@ class BirdWeatherClient(BirdWeatherSource):
             c = s.get("coords") or {}
             s["distance_km"] = (
                 _haversine_km(lat, lon, c["lat"], c["lon"])
-                if c.get("lat") is not None
+                if c.get("lat") is not None and c.get("lon") is not None
                 else None
             )
         stations.sort(key=lambda s: (s["distance_km"] is None, s["distance_km"] or 0))

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
-import aiohttp
 import pytest
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
@@ -171,7 +170,7 @@ async def test_token_beats_a_search_term(hass: HomeAssistant) -> None:
 async def test_describing_the_station_survives_lookup_failures(hass: HomeAssistant) -> None:
     public = _public_client()
     public.get_station.side_effect = BirdWeatherError("boom")
-    rest = _rest_client(bats_exc=aiohttp.ClientError("boom"))
+    rest = _rest_client(bats_exc=BirdWeatherError("boom"))
     result, _ = await _start(
         hass, public=public, rest=rest, user_input={CONF_STATION_TOKEN: TOKEN}
     )
@@ -187,7 +186,7 @@ async def test_describing_the_station_survives_lookup_failures(hass: HomeAssista
         ({"stats_exc": BirdWeatherAuthError("no")}, None, "invalid_auth"),
         ({"id_exc": BirdWeatherAuthError("no")}, None, "invalid_auth"),
         ({"stats_exc": BirdWeatherError("boom")}, None, "cannot_connect"),
-        ({"id_exc": aiohttp.ClientError("boom")}, None, "cannot_connect"),
+        ({"id_exc": BirdWeatherError("boom")}, None, "cannot_connect"),
         ({"station_id": None}, None, "station_id_required"),
         ({"station_id": "999"}, STATION_ID, "station_mismatch"),
     ],
@@ -263,9 +262,6 @@ async def _reconfigure(hass, entry, user_input, rest=None, station="visible"):
     elif station == "error":
         public = _public_client()
         public.get_station = AsyncMock(side_effect=BirdWeatherError("down"))
-    elif station == "disconnect":
-        public = _public_client()
-        public.get_station = AsyncMock(side_effect=aiohttp.ClientError("down"))
     else:
         public = _public_client(None)
     with (
@@ -353,13 +349,12 @@ async def test_reconfigure_refuses_to_remove_the_token_of_a_private_station(
     assert entry.data[CONF_STATION_TOKEN] == TOKEN
 
 
-@pytest.mark.parametrize("station", ["error", "disconnect"])
 async def test_reconfigure_remove_reports_cannot_connect_when_the_check_fails(
-    hass: HomeAssistant, station: str
+    hass: HomeAssistant,
 ) -> None:
     entry = _entry(hass, **{CONF_STATION_TOKEN: TOKEN})
     result, _ = await _reconfigure(
-        hass, entry, {CONF_REMOVE_STATION_TOKEN: True}, station=station
+        hass, entry, {CONF_REMOVE_STATION_TOKEN: True}, station="error"
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}

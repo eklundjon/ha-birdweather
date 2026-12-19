@@ -254,7 +254,7 @@ At the default interval that's a handful of requests every 10 minutes (the detec
 | The public `allSpecies(ids:)` lookup fails during a REST poll | Logged at debug level. The poll keeps the REST fields, and the missed species ids are tried again next poll. |
 | The overview, sensors, time-of-day or history query fails | Logged, and the affected sensors keep their previous value (or `unknown`). The rest of the poll still completes. |
 
-Failed requests aren't retried within a poll. The next poll tries again. `BirdWeatherError` covers both network errors and GraphQL `errors`, so callers only handle one kind of exception.
+Failed requests aren't retried within a poll. The next poll tries again. `BirdWeatherError` covers network errors (timeouts included), replies that aren't a JSON object, and GraphQL `errors`, on both clients, so callers only handle one kind of exception.
 
 ## Diagnostics
 

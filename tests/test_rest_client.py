@@ -8,6 +8,7 @@ token never appears in an error message, exception chain or log record.
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -539,6 +540,15 @@ async def test_timeout_is_a_birdweather_error() -> None:
         await client.get_stats(period="day")
 
 
+async def test_malformed_json_is_a_birdweather_error() -> None:
+    client, _ = _client(
+        lambda p, q: (200, json.JSONDecodeError(f"bad {TOKEN}", "{", 1))
+    )
+    with pytest.raises(BirdWeatherError, match="invalid JSON") as exc:
+        await client.get_stats(period="day")
+    assert TOKEN not in str(exc.value)
+
+
 async def test_invalid_json_is_scrubbed() -> None:
     client, _ = _client(
         lambda p, q: (200, aiohttp.ContentTypeError(  # type: ignore[arg-type]
@@ -556,7 +566,8 @@ async def test_invalid_json_is_scrubbed() -> None:
 
 
 @pytest.mark.parametrize(
-    "payload", [{"success": False, "message": f"Nope {TOKEN}"}, {"success": False}, []]
+    "payload",
+    [{"success": False, "message": f"Nope {TOKEN}"}, {"success": False}, [], None],
 )
 async def test_unsuccessful_payload_raises_without_the_token(payload) -> None:
     client, _ = _client(lambda p, q: payload)

@@ -9,7 +9,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import aiohttp
 import pytest
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
@@ -170,14 +169,10 @@ async def test_invisible_station_with_a_token_uses_rest(hass: HomeAssistant) -> 
     assert coord._client._token == TOKEN
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [BirdWeatherError("down"), aiohttp.ClientError("down")],
-)
-async def test_visibility_check_error_uses_the_stored_token(hass: HomeAssistant, exc) -> None:
+async def test_visibility_check_error_uses_the_stored_token(hass: HomeAssistant) -> None:
     coord = await _coordinator(hass, **{CONF_STATION_TOKEN: TOKEN})
     graphql = coord._client
-    graphql.get_station = AsyncMock(side_effect=exc)
+    graphql.get_station = AsyncMock(side_effect=BirdWeatherError("down"))
     await coord._async_select_client()
     assert isinstance(coord._client, BirdWeatherRestClient)
     # The choice stays open: each poll asks GraphQL again.
@@ -250,7 +245,7 @@ async def test_recheck_that_finds_no_station_settles_on_rest(hass: HomeAssistant
 async def test_recheck_that_fails_again_keeps_the_choice_open(hass: HomeAssistant) -> None:
     coord = await _coordinator(hass, **{CONF_STATION_TOKEN: TOKEN})
     graphql = coord._client
-    graphql.get_station = AsyncMock(side_effect=aiohttp.ClientError("down"))
+    graphql.get_station = AsyncMock(side_effect=BirdWeatherError("down"))
     await coord._async_select_client()
     rest = coord._client
 

@@ -225,6 +225,10 @@ class BirdWeatherRestClient(BirdWeatherSource):
             raise BirdWeatherError(f"transport error: {self._scrub(str(err))}") from None
         except TimeoutError:
             raise BirdWeatherError("transport error: request timed out") from None
+        except ValueError:
+            # Labelled JSON but not valid JSON. The decoder's text can quote
+            # the body, so it isn't repeated.
+            raise BirdWeatherError("invalid JSON reply") from None
         if not isinstance(payload, dict) or payload.get("success") is False:
             message = payload.get("message") if isinstance(payload, dict) else None
             raise BirdWeatherError(self._scrub(str(message or "unexpected response")))
@@ -285,7 +289,7 @@ class BirdWeatherRestClient(BirdWeatherSource):
             return
         try:
             found = await self._graphql.get_species_by_ids(missing)
-        except (aiohttp.ClientError, BirdWeatherError, TimeoutError, AttributeError) as err:
+        except (BirdWeatherError, AttributeError) as err:
             _LOGGER.debug("Could not look up species details: %s", err)
             return
         if not isinstance(found, dict):
