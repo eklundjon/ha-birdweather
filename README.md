@@ -88,7 +88,7 @@ A ranked list, here the top species of the last 24 hours:
 
 ```yaml
 type: custom:birdweather-bird-list-card
-entity: sensor.<station>_daily_top_species
+entity: sensor.<station>_top_species_24_h
 ```
 
 ### Long-term history

@@ -1,24 +1,26 @@
 # Sensors
 
-Each BirdWeather station gets one device in Home Assistant, and all of its entities live under that device. Entity IDs start with the device name, for example `sensor.backyard_last_detection`.
+Each BirdWeather station gets one device in Home Assistant, and all of its entities live under that device. Home Assistant builds each entity ID from the device name and the entity's name, so the "Top species (24 h)" sensor on a station named "Backyard" is `sensor.backyard_top_species_24_h`. The tables below leave out the device name.
+
+An entity keeps the ID it was created with, so on an older install some IDs may differ from these. See [troubleshooting.md](troubleshooting.md#sensor-entity-ids-dont-match-the-docs).
 
 ## The sensors
 
 | Entity | State | Useful attributes |
 |---|---|---|
-| `sensor.recent_detections` | Number of species heard in the last hour | `detections`, one per species, most recent first |
+| `sensor.recent_detections_1_h` | Number of species heard in the last hour | `detections`, one per species, most recent first |
 | `sensor.last_detection` | The most recent bird heard, however long ago (or bat, with [bat support](bats.md) on). Keeps its value through restarts and outages. | `detections`, the last 50 individual detections, newest first |
-| `sensor.daily_count` | Total detections in the last 24 hours, from BirdWeather's own count | None |
-| `sensor.daily_top_species` | Number of species heard in the last 24 hours | `detections` ranked by 24-hour count |
+| `sensor.total_detections_24_h` | Total detections in the last 24 hours, from BirdWeather's own count | None |
+| `sensor.top_species_24_h` | Number of species heard in the last 24 hours | `detections` ranked by 24-hour count |
 | `sensor.notable_species` | The most notable bird of the last 24 hours. `unknown` if nothing was heard. | `detections` ranked by notability |
 | `sensor.new_species` | The most recent species heard for the first time at the station | `detections`, the last 50 first-time species; `lifetime_species_count`. Species heard before the integration was installed have no first-heard date, so they aren't listed. |
-| `sensor.yearly_top_species` | Number of species in the rarity baseline | `detections` ranked by baseline count |
-| `sensor.rarest_species` | Number of species heard in the last 7 days | `detections` ranked by rarity |
+| `sensor.top_species_baseline` | Number of species in the rarity baseline | `detections` ranked by baseline count |
+| `sensor.rarest_species_7_d` | Number of species heard in the last 7 days | `detections` ranked by rarity |
 | `sensor.lifetime_species` | Number of different species the station has ever heard | None |
-| `sensor.species_diversity` | Shannon diversity index (H′) for the last 24 hours | `richness`, `evenness` |
-| `sensor.activity_level` | Today's detections compared to a typical day (1.0 is normal, 2.0 is twice as busy). `unknown` until there's a baseline. | `detections_today`, `typical_daily_count` |
-| `sensor.new_species_window` | Number of species heard for the first time in the last 30 days | None |
-| `sensor.history_start` | Diagnostic. The station's earliest recorded detection. | None |
+| `sensor.species_diversity_24_h` | Shannon diversity index (H′) for the last 24 hours | `richness`, `evenness` |
+| `sensor.activity_vs_typical` | Today's detections compared to a typical day (1.0 is normal, 2.0 is twice as busy). `unknown` until there's a baseline. | `detections_today`, `typical_daily_count` |
+| `sensor.new_species_30_d` | Number of species heard for the first time in the last 30 days | None |
+| `sensor.detection_history_start` | Diagnostic. The station's earliest recorded detection. | None |
 | `sensor.watched_species` | How many of your watched species the station has heard | `detections`, your watched species, most recently heard first |
 | `sensor.peak_activity_hour` | The station's busiest hour of the day over the last 7 days | `hourly_activity` (24 hourly values), `peak_hour` |
 
@@ -32,19 +34,19 @@ The station's life list: every different species it has ever heard. The number o
 
 These sensors describe how busy and varied the station has been. They use BirdWeather's own counts for each period, not the sample of individual detections the integration downloads.
 
-- **`species_diversity`** is the Shannon diversity index for the last 24 hours. It's near 0 when one species dominates and higher when many species are heard in similar numbers. `richness` is the number of species and `evenness` (Pielou's, 0 to 1) is how evenly detections are spread across them.
-- **`activity_level`** is today's detection total divided by a typical day, which is the average over the last 30 days. `1.0` is a normal day, `2.0` is twice as busy and `0.5` is half. It's `unknown` until there's a baseline. `detections_today` and `typical_daily_count` are attributes.
-- **`new_species_window`** counts species heard for the first time at the station in the last 30 days. Expect it to be high on a new install, and to settle toward 0 once the station knows the local regulars. You can change the 30 days in the [advanced options](advanced.md).
+- **`species_diversity_24_h`** is the Shannon diversity index for the last 24 hours. It's near 0 when one species dominates and higher when many species are heard in similar numbers. `richness` is the number of species and `evenness` (Pielou's, 0 to 1) is how evenly detections are spread across them.
+- **`activity_vs_typical`** is today's detection total divided by a typical day, which is the average over the last 30 days. `1.0` is a normal day, `2.0` is twice as busy and `0.5` is half. It's `unknown` until there's a baseline. `detections_today` and `typical_daily_count` are attributes.
+- **`new_species_30_d`** counts species heard for the first time at the station in the last 30 days. Expect it to be high on a new install, and to settle toward 0 once the station knows the local regulars. You can change the 30 days in the [advanced options](advanced.md).
 - **`peak_activity_hour`** is the hour of the day the station is busiest, over the last 7 days, shown as a time such as `07:00`. The full 24-hour `hourly_activity` curve is an attribute, for chart cards.
-- **`history_start`** (diagnostic) is the time of the station's earliest recorded detection (BirdWeather's `earliestDetectionAt`). It's useful context for the activity and lifetime numbers.
+- **`detection_history_start`** (diagnostic) is the time of the station's earliest recorded detection (BirdWeather's `earliestDetectionAt`). It's useful context for the activity and lifetime numbers.
 
 ## Binary sensors
 
 | Entity | Device class | On when |
 |---|---|---|
-| `binary_sensor.extended_silence` | `problem` | The station hasn't reported a single detection in 24 hours |
+| `binary_sensor.extended_silence_24_h` | `problem` | The station hasn't reported a single detection in 24 hours |
 
-### `binary_sensor.extended_silence`
+### `binary_sensor.extended_silence_24_h`
 
 A station almost never goes a whole day without hearing a bird. If it does, it's usually offline, unpowered, or its microphone or connection has failed. This sensor turns on when that happens, so you can send yourself a notification. It's based on the last 24 hours of detections, and it's in the device's Diagnostic section.
 
@@ -65,7 +67,7 @@ On a BirdWeather PUC, the integration also creates sensors for the hardware on b
 | `sensor.light_level` | light | The broadband `clear` channel, a rough measure of brightness |
 | `sensor.battery_voltage` | system | V (diagnostic) |
 | `sensor.power_source` | system | For example USB-C (diagnostic) |
-| `sensor.wifi_signal` | system | dBm (diagnostic) |
+| `sensor.wi_fi_signal` | system | dBm (diagnostic) |
 | `sensor.sd_card_free` | system | % free, with `free_gb` and `capacity_gb` attributes (diagnostic) |
 
 ## The `detections` attribute
@@ -80,20 +82,20 @@ BirdWeather records also carry `confidence`, `confidence_band` (low, medium or h
 
 | Sensor | Rank 1 is | Ordered by |
 |---|---|---|
-| `recent_detections` | the most recently heard species | `last_seen`, newest first |
+| `recent_detections_1_h` | the most recently heard species | `last_seen`, newest first |
 | `last_detection` | the most recent detection | `last_seen`, newest first |
 | `notable_species` | the most notable species | `notability_score`, highest first |
 | `new_species` | the most recent first-time species | `first_seen`, newest first |
-| `daily_top_species` | the most detected species in the last 24 hours | 24-hour `count` |
-| `yearly_top_species` | the most detected species in the baseline window | baseline `count` |
-| `rarest_species` | the rarest species of the last 7 days | `rarity_score`, highest first |
+| `top_species_24_h` | the most detected species in the last 24 hours | 24-hour `count` |
+| `top_species_baseline` | the most detected species in the baseline window | baseline `count` |
+| `rarest_species_7_d` | the rarest species of the last 7 days | `rarity_score`, highest first |
 | `watched_species` | the most recently heard watched species | `last_seen`, newest first |
 
 Any of these can be used with the `birdweather-bird-list-card`.
 
 A few things to know:
 
-- `recent_detections` and `notable_species` only cover the last hour and the last 24 hours, from the live detection feed. If the station goes quiet or offline, they empty out, and `notable_species` becomes `unknown`. That's correct for a fixed window.
+- `recent_detections_1_h` and `notable_species` only cover the last hour and the last 24 hours, from the live detection feed. If the station goes quiet or offline, they empty out, and `notable_species` becomes `unknown`. That's correct for a fixed window.
 - `last_detection` doesn't empty out. It keeps the last 50 detections, even through restarts and outages.
 
 ### One record per species or per detection
@@ -109,7 +111,7 @@ Most lists are rebuilt on every poll and go empty when the station is quiet. Two
 
 ## How rarity is scored
 
-`notable_species` and `rarest_species` score each species against the station's own rarity baseline: BirdWeather's top-species counts over a recent period, 1 month by default (you can change it, see [advanced.md](advanced.md)). The most commonly heard species scores close to 0. A species missing from that period scores 1.0, the same as the rarest one the station has, rather than more.
+`notable_species` and `rarest_species_7_d` score each species against the station's own rarity baseline: BirdWeather's top-species counts over a recent period, 1 month by default (you can change it, see [advanced.md](advanced.md)). The most commonly heard species scores close to 0. A species missing from that period scores 1.0, the same as the rarest one the station has, rather than more.
 
 So a Cooper's Hawk scores as more unusual at a station that rarely hears hawks than at one that hears them every day.
 
@@ -144,7 +146,7 @@ The integration keeps eight files per station in Home Assistant's `.storage` fol
 | `birdweather.<station_id>.seen_species` | When each species was first heard |
 | `birdweather.<station_id>.last_seen` | When each species was last heard |
 | `birdweather.<station_id>.yearly` | The rarity baseline (ranks from BirdWeather's top-species counts) |
-| `birdweather.<station_id>.seven_day` | Rarity records for each day (days of the station's own time zone), for the 7-day `rarest_species` list |
+| `birdweather.<station_id>.seven_day` | Rarity records for each day (days of the station's own time zone), for the 7-day `rarest_species_7_d` list |
 | `birdweather.<station_id>.recent_events` | The last 50 detections, for `last_detection` |
 | `birdweather.<station_id>.species_meta` | Details for each species (codes, scientific names, photo URLs, photo credits, reference links), plus the bats seen, by name |
 | `birdweather.<station_id>.last_by_class` | The newest bird and the newest bat, for `last_bird_detection` and `last_bat_detection` |

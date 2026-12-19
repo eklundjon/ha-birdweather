@@ -37,10 +37,10 @@ The integration still sets up its sensors, including any PUC hardware readings. 
 
 Each poll fetches the last 24 hours of detections plus BirdWeather's own totals for each period, so most sensors fill in on the first poll if the station has been active. What to expect:
 
-- `recent_detections` fills in on the first poll that finds detections in the last hour. It's empty between active hours.
+- `recent_detections_1_h` fills in on the first poll that finds detections in the last hour. It's empty between active hours.
 - `last_detection`, `notable_species` and `new_species` fill in on the first poll that finds detections in the last 24 hours. After that, `last_detection` keeps its value (from its saved list of recent detections, through restarts and outages) and so does `new_species` (from the saved record of first-heard species). `notable_species` only covers the last 24 hours, so it goes to `unknown` after 24 hours with nothing heard.
-- `daily_count`, `daily_top_species`, `species_diversity`, `activity_level`, `new_species_window` and `lifetime_species` come from BirdWeather's own counts and fill in on the first successful poll. `activity_level` stays `unknown` until there's a 30-day baseline.
-- `notable_species`, `rarest_species` and `yearly_top_species` are scored against the rarity baseline (BirdWeather's top species over the baseline window), which is fetched once a day. They're available from the first poll.
+- `total_detections_24_h`, `top_species_24_h`, `species_diversity_24_h`, `activity_vs_typical`, `new_species_30_d` and `lifetime_species` come from BirdWeather's own counts and fill in on the first successful poll. `activity_vs_typical` stays `unknown` until there's a 30-day baseline.
+- `notable_species`, `rarest_species_7_d` and `top_species_baseline` are scored against the rarity baseline (BirdWeather's top species over the baseline window), which is fetched once a day. They're available from the first poll.
 - `peak_activity_hour` comes from the station's time-of-day activity over the last 7 days, fetched once a day.
 - The PUC hardware sensors are created on the first poll, and only for the groups of readings your station reports, so a station that isn't a PUC gets none. If a station starts reporting them later, they appear after a restart.
 
@@ -107,7 +107,9 @@ Photos come from BirdWeather, which serves one square crop for each species, and
 
 ## Sensor entity IDs don't match the docs
 
-The IDs in these docs are for a station named "Backyard". If your station has a different name, its sensors start with `sensor.<your_device_name>_` instead. The end of the ID (`last_detection`, `notable_species` and so on) is the same on every install.
+The IDs in these docs are for a station named "Backyard". If your station has a different name, its sensors start with `sensor.<your_device_name>_` instead.
+
+The rest of the ID comes from the entity's name, e.g. "Top species (24 h)" becomes `top_species_24_h`, and the docs show the IDs a new install gets. Home Assistant sets the ID once, when the entity is first created, and never changes it, so an install that's older than a sensor rename keeps the old ID. To find the real ID, open the entity from the device page and check its settings. You can rename it there to match the docs, but anything that already uses the old ID (dashboards, automations) has to be updated by hand.
 
 ## Filing a bug report
 
