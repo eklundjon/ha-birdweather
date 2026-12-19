@@ -81,7 +81,6 @@ async def async_import_history_statistics(
         hass,
         StatisticMetaData(
             has_sum=True,
-            has_mean=False,
             mean_type=StatisticMeanType.NONE,
             name=f"{device_name} daily detections",
             source=DOMAIN,
