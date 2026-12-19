@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
+from custom_components.birdweather import rest_client as rest_client_module
 from custom_components.birdweather.client import (
     BirdWeatherAuthError,
     BirdWeatherClient,
@@ -406,6 +407,7 @@ async def test_overview_derives_the_same_aggregates() -> None:
     assert out["typical_daily"] == 88.0
     # Only the bird whose whole history falls inside the window is new.
     assert out["new_species_window"] == 1
+    assert out["known_species"] == ["American Robin", "Brand New Bird", "Returning Bird"]
     assert [r["species"] for r in out["today_top"]] == ["American Robin", "Brand New Bird"]
     top = out["today_top"][0]
     assert top["count"] == 20
@@ -418,6 +420,17 @@ async def test_overview_derives_the_same_aggregates() -> None:
     assert not any(
         p == "species" and q.get("classification") == "bat" for p, q in session.calls
     )
+
+
+async def test_overview_withholds_known_species_from_a_full_list(monkeypatch) -> None:
+    # The all-time list fills the (lowered) limit, so it may be cut short.
+    monkeypatch.setattr(rest_client_module, "_SPECIES_SET_LIMIT", 3)
+    client, _ = _client(_overview_handler())
+    today = datetime.now(UTC).date()
+    out = await client.get_overview(
+        "x", today=today, new_species_cutoff=today - timedelta(days=30), baseline_days=30
+    )
+    assert out["known_species"] is None
 
 
 async def test_overview_includes_bats_when_heard() -> None:

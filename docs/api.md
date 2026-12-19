@@ -118,6 +118,14 @@ On the GraphQL path, `get_known_species` is one all-time `topSpecies` request fo
 
 The names go into `seen_species` after the last 24 hours have been recorded with their real first-heard times. Names in the current poll's recent window (birds and bats) are skipped when the history is folded in, so if a species turns up in that window after an earlier history request failed, the live check still handles it and fires `new_species`. A species that only appears in the history is stored with an empty time. It counts as known, so it can't fire `new_species`, and it counts toward `lifetime_species_count` and the watch-list picker, but it isn't listed on `new_species`, which only shows first-time species with a date.
 
+## Species BirdWeather no longer lists
+
+Station owners delete misidentified detections, and BirdWeather's lists then forget the species. To keep the log from holding on to them, every poll compares it with the overview's `known_species`: the union of the `recent` and `hist` names on the GraphQL path (they meet without a gap, see [Day boundaries and time zones](#day-boundaries-and-time-zones)), and the cached all-time list on the REST path. Neither costs an extra request. A bird missing from that list is dropped from `seen_species` once it was first heard at least `SPECIES_LOG_GRACE_HOURS` (48) ago, which gives BirdWeather's lists, and the REST client's once-a-day cache, time to catch up with a new species. An undated entry came from BirdWeather's history, so it's always old enough. Bats are never dropped, since the lists are birds only.
+
+`known_species` is null when the overview failed, or when a list came back full (1,000 `recent` or 2,000 `hist` names on GraphQL, 1,000 on REST) and may have been cut short. Nothing is dropped then.
+
+If more than a quarter of the log (`SPECIES_LOG_PURGE_SHARE`), and at least 5 species (`SPECIES_LOG_PURGE_MIN`), would go at once, that looks like a deleted history rather than a few misidentifications. The log stays as it is, and a warning, logged once until the two agree again, points at [troubleshooting.md](troubleshooting.md#new-species-misses-a-species-after-the-stations-history-was-deleted).
+
 ## Live detections (WebSocket)
 
 Polling alone means a detection can take a whole poll interval to show up. BirdWeather's own web app doesn't wait: it receives new detections over a WebSocket, and the integration does the same. [`realtime.py`](../custom_components/birdweather/realtime.py) holds that connection; it uses only the `aiohttp` session Home Assistant already shares, so there are no extra dependencies.
@@ -182,6 +190,7 @@ The diagnostics download shows whether live detections are on and whether the so
 - a total over the baseline period, for `activity_level`'s typical day
 - the lifetime species count
 - the species that are new within the new-species window: heard since the cutoff date (`recent`) and never before it (`hist`, which ends the day before the cutoff)
+- every bird species BirdWeather still lists for the station (`recent` plus `hist`), for keeping the species log in step (see [Species BirdWeather no longer lists](#species-birdweather-no-longer-lists))
 - the day's top species, with photos
 - `earliestDetectionAt`
 

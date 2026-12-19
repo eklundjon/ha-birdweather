@@ -14,6 +14,7 @@ import pytest
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
+from custom_components.birdweather import client as client_module
 from custom_components.birdweather.client import (
     BirdWeatherClient,
     BirdWeatherError,
@@ -331,6 +332,7 @@ async def test_get_overview_derives_scalars_and_today_top() -> None:
     assert out["lifetime_species"] == 57
     assert out["typical_daily"] == 88.0
     assert out["new_species_window"] == 1  # recent - hist = {Owl}
+    assert out["known_species"] == ["Owl", "Robin"]  # recent | hist
     assert out["history_earliest"] == "2024-01-01T08:30:00-05:00"
     assert out["today_top"][0]["species"] == "Robin"
     assert out["today_top"][0]["image_credit"] == "Pat"
@@ -339,6 +341,32 @@ async def test_get_overview_derives_scalars_and_today_top() -> None:
     assert [(r["species"], r["count"], r["classification"]) for r in out["bat_today_top"]] == [
         ("Bats", 37, "bat")
     ]
+
+
+@pytest.mark.parametrize(("alias", "limit"), [("recent", 1000), ("hist", 2000)])
+async def test_get_overview_withholds_known_species_from_a_full_list(alias, limit) -> None:
+    # A list that fills its row limit may have been cut short.
+    data = {
+        "recent": [{"species": {"commonName": "Robin"}}],
+        "hist": [{"species": {"commonName": "Robin"}}],
+    }
+    data[alias] = [{"species": {"commonName": f"Bird {i}"}} for i in range(limit)]
+    out = await _client(data).get_overview(
+        "1", today=date(2026, 6, 1), new_species_cutoff=date(2026, 5, 2), baseline_days=10
+    )
+    assert out["known_species"] is None
+
+
+def test_overview_species_limits_match_the_query() -> None:
+    for alias, limit in (
+        ("recent", client_module._RECENT_SPECIES_LIMIT),
+        ("hist", client_module._HIST_SPECIES_LIMIT),
+    ):
+        line = next(
+            ln for ln in client_module._OVERVIEW_QUERY.splitlines()
+            if ln.strip().startswith(alias + ":")
+        )
+        assert f"limit: {limit})" in line, alias
 
 
 async def test_get_overview_bird_figures_are_birds_only() -> None:
