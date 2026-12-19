@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -32,6 +32,25 @@ def hass_config_dir(tmp_path: Path) -> str:
     this goes unused and Home Assistant gets a directory inside that package.
     """
     return str(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def no_live_socket(request):
+    """Keep setting up an entry from opening a real WebSocket to BirdWeather.
+
+    Live detections are off by default, but a test may turn them on, and any
+    entry setup that does would otherwise start one.
+    Tests that exercise the socket's start-up mark themselves live_socket and
+    supply their own stand-in for the connection.
+    """
+    if request.node.get_closest_marker("live_socket"):
+        yield
+        return
+    with patch(
+        "custom_components.birdweather.coordinator.BirdWeatherCoordinator.async_start_realtime",
+        new_callable=AsyncMock,
+    ):
+        yield
 
 
 @pytest.fixture(autouse=True)

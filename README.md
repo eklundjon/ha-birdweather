@@ -17,7 +17,8 @@ This is a Home Assistant integration for [BirdWeather](https://www.birdweather.c
 
 ## Features
 
-- **Recent detections.** Species heard in the last hour, updated every few minutes.
+- **Live detections (optional).** Turn on **Live detections** in the options to receive new detections within moments of BirdWeather hearing them over BirdWeather's real-time feed, without extra API polls. Regular polling stays on as the fallback that keeps everything complete.
+- **Recent detections.** Species heard in the last hour.
 - **Last detection.** The most recent bird the station heard. It never goes back to unknown between detections.
 - **24-hour counts.** True total detections and top species over the last 24 hours.
 - **Species diversity.** A diversity score for the last 24 hours (the Shannon index), with species richness and evenness as attributes.
@@ -110,7 +111,7 @@ The automation editor offers device triggers (**When → Device**) for new speci
 
 ## Options
 
-After setup, open the integration's **Configure** dialog for the notability balance, the unusual-visitor threshold, the two confidence filters, audio, watched species, and (under **Advanced**) the time windows and poll interval. Every option, with its default and range, is in [docs/advanced.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/advanced.md).
+After setup, open the integration's **Configure** dialog for live detections, the notability balance, the unusual-visitor threshold, the two confidence filters, audio, watched species, and (under **Advanced**) the time windows and poll interval. Every option, with its default and range, is in [docs/advanced.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/advanced.md).
 
 ## Documentation
 
@@ -122,7 +123,7 @@ After setup, open the integration's **Configure** dialog for the notability bala
 | Bat support: what it adds, and how bats are kept out of bird counts | [docs/bats.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/bats.md) |
 | Every option and its default, polling on your own schedule, changing the station or bat support | [docs/advanced.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/advanced.md) |
 | Setup errors, the first poll after install, sensors that go offline, cards not updating, diagnostics | [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/troubleshooting.md) |
-| Which BirdWeather queries the integration makes, how often, and what happens when they fail | [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md) |
+| Which BirdWeather queries the integration makes, the live WebSocket feed, how often, and what happens when they fail | [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md) |
 | How the code is organized | [docs/architecture.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/architecture.md) |
 | Development setup, tests, CI, the refactor smoke test | [docs/contributing.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/contributing.md) |
 
@@ -132,7 +133,7 @@ See [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/m
 
 ## Known limitations
 
-- **Polling, not push.** The integration asks BirdWeather for new detections every 10 minutes by default (5 to 60 in the options), so a detection can take that long to show up.
+- **Polling interval vs. live updates.** By default the integration polls every 10 minutes (5 to 60 in the options), so a detection can take that long to show up. Turn on **Live detections** in the options to receive pushed detections over BirdWeather's WebSocket feed within moments (rebuilding from cached feeds without extra API calls); if the feed is unreachable, polling continues as normal. See [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md#live-detections-websocket).
 - **Public stations only.** The integration reads BirdWeather's public API without logging in, so it can't see a private station, even your own.
 - **Very busy stations.** The first poll fetches every detection of the last 24 hours, page by page, up to a safety limit of 2,000, and later polls only fetch what is newer. A station busier than that leaves out the oldest detections of the window from the 24-hour species lists and new-species tracking, and the `detections_truncated` value in the diagnostics says when it happened. The 24-hour total comes from BirdWeather's own count, so it isn't affected.
 - **Day boundaries.** "Today" follows the station's own time zone, as BirdWeather reports it (falling back to Home Assistant's time zone, then UTC). The 24-hour and 1-hour windows are rolling and don't depend on it. See [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md#day-boundaries-and-time-zones).

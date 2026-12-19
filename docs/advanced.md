@@ -12,6 +12,7 @@ The station and bat support aren't options. See [the last section](#changing-the
 | **Unusual visitor: days unheard** | 30 days | 1–365 days | How long a species the station knows has to go unheard before it counts as an unusual visitor when it comes back. This drives the `unusual_visitor` trigger. |
 | **Hide detections below confidence** | 0% | 0–100% | Leaves low-confidence "maybe" detections out of the recent, last, notable and new sensors and the cards. 0% shows everything. The 24-hour total and diversity come straight from BirdWeather's own counts, so this doesn't change them. |
 | **Only alert above confidence** | 0% | 0–100% | The new-species, unusual-visitor, watched-species and first-of-the-day triggers don't fire below this confidence. 0% alerts on everything. It's independent of the hide filter, so you can keep seeing the maybes and only get notified about confident detections. |
+| **Live detections** | off | | Off by default. When turned on, BirdWeather pushes each new detection as it happens, so sensors and triggers update within moments from the cached feeds without making extra API calls. Polling carries on at its normal interval and fills in anything missed. See [api.md](api.md#live-detections-websocket). |
 | **Audio: enable "play the call"** (beta) | off | | Adds a play button to the cards that plays the detection's soundscape in your browser. Off means no `audio_url`, so no button. If the station has audio sharing turned off, its soundscapes are silent and the button plays nothing. See [cards.md](cards.md#play-the-call-audio). |
 | **Watch species (detected here)** | none | | Species to get a "watched species detected" trigger for, picked from what your station has heard. |
 | **Also watch (one name per line)** | empty | | Species your station hasn't heard yet, such as a bird you're hoping for. Use the common name exactly as BirdWeather spells it. |
@@ -34,6 +35,8 @@ The rarity window is in months, not days as in the Haikubox integration, because
 The first poll fetches the detection feed for the last 24 hours (in pages of 100 detections, so a busy station takes a few requests); later polls usually need one request, because they only fetch the detections newer than the ones already held. The 1-hour recent window is carved out of that same 24-hour response. Daily refreshes, such as the rarity baseline, happen at midnight in the station's own time zone rather than at UTC midnight (see [api.md](api.md#day-boundaries-and-time-zones)). The activity, diversity and history numbers come from BirdWeather's own totals for each period, in one more request.
 
 ## Polling on your own schedule
+
+This replaces the poll interval. Live detections still trigger refreshes unless you also turn **Live detections** off.
 
 The **Poll interval** option covers 5 to 60 minutes. If you want something else, like polling on a schedule, turn off automatic polling and refresh from an automation instead:
 

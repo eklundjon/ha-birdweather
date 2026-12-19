@@ -756,3 +756,23 @@ async def test_daily_history_without_a_timezone_leaves_the_period_untouched() ->
     assert session.requests[0]["variables"]["period"] == {
         "from": "2026-06-01", "to": "2026-06-02",
     }
+
+
+async def test_raw_detection_carries_the_detection_id() -> None:
+    node = {"id": 77, "species": _species("Barred Owl"), "timestamp": "t"}
+    data = {"station": {"detections": {"nodes": [node, {"species": _species("Robin"), "timestamp": "t"}]}}}
+    out = await _client(data).get_raw_detections("1")
+    assert [d["id"] for d in out["detections"]] == ["77", None]
+
+
+def test_a_pushed_node_maps_to_the_same_raw_shape_as_a_polled_one() -> None:
+    from custom_components.birdweather.client import raw_detection_from_node
+
+    bat = {"id": "5", "timestamp": "t", "species": {**_species("Little Brown Bat"), "classification": "bat"}}
+    assert raw_detection_from_node(bat)["classification"] == "bat"
+    assert raw_detection_from_node({"id": "6", "species": _species("Barred Owl")})["classification"] == "bird"
+    # A sparse node (no species, no soundscape) still maps without error.
+    sparse = raw_detection_from_node({})
+    assert sparse["id"] is None
+    assert sparse["cn"] is None
+    assert sparse["audio"] is None

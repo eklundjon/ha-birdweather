@@ -36,6 +36,7 @@ from .const import (
     CONF_NEW_SPECIES_WINDOW_DAYS,
     CONF_NOTABLE_RARITY_WEIGHT,
     CONF_RARITY_PERIOD_MONTHS,
+    CONF_REALTIME_ENABLED,
     CONF_RECENT_WINDOW_HOURS,
     CONF_SCAN_INTERVAL,
     CONF_STATION_ID,
@@ -49,6 +50,7 @@ from .const import (
     DEFAULT_FEED_MIN_CONFIDENCE,
     DEFAULT_NOTABLE_RARITY_WEIGHT,
     DEFAULT_RADIUS_KM,
+    DEFAULT_REALTIME_ENABLED,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     NEW_SPECIES_WINDOW_DAYS,
@@ -305,6 +307,12 @@ class BirdWeatherOptionsFlow(OptionsFlow):
                             unit_of_measurement="%",
                         )
                     ),
+                    vol.Required(
+                        CONF_REALTIME_ENABLED,
+                        default=opts.get(
+                            CONF_REALTIME_ENABLED, DEFAULT_REALTIME_ENABLED
+                        ),
+                    ): BooleanSelector(),
                     vol.Required(
                         CONF_AUDIO_ENABLED,
                         default=opts.get(CONF_AUDIO_ENABLED, DEFAULT_AUDIO_ENABLED),
