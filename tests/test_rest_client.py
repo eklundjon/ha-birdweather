@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
+from homeassistant.core import HomeAssistant
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
@@ -189,7 +190,7 @@ async def test_raw_detections_maps_to_pipeline_shape() -> None:
     assert robin["cn"] == "American Robin"
     assert robin["sn"] == "American Robin sci"
     assert robin["spCode"] == ""
-    assert robin["dt"] == "2026-12-01T08:00:00.000-08:00"
+    assert robin["dt"] == "2026-12-01T08:00:00-08:00"
     assert robin["image"] == "https://media.example/10.jpg"
     assert robin["audio"] == "https://media.example/sound/10"
     assert robin["confidence"] == 0.9
@@ -782,3 +783,78 @@ async def test_all_time_species_list_is_cached_per_day() -> None:
         "Blue Jay",
     ]
     assert calls["all"] == 2
+
+
+
+# --- timestamps match GraphQL's whole seconds ------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("rest", "expected"),
+    [
+        ("2026-12-18T17:58:58.500-06:00", "2026-12-18T17:58:58-06:00"),
+        ("2026-12-18T17:58:58.000-06:00", "2026-12-18T17:58:58-06:00"),
+        ("2026-12-18T23:58:58.250Z", "2026-12-18T23:58:58Z"),
+        ("2026-12-18T23:58:58.000+00:00", "2026-12-18T23:58:58+00:00"),
+        ("2026-12-18T17:58:58-06:00", "2026-12-18T17:58:58-06:00"),
+        ("not a timestamp", "not a timestamp"),
+        (None, None),
+        (12345, 12345),
+    ],
+)
+def test_graphql_detection_truncates_timestamp_to_whole_seconds(rest, expected) -> None:
+    client, _ = _client(lambda p, q: {"success": True})
+    node = _det(1)
+    node["timestamp"] = rest
+    assert client._graphql_detection(node)["timestamp"] == expected
+
+
+def test_graphql_detection_leaves_a_missing_timestamp_missing() -> None:
+    client, _ = _client(lambda p, q: {"success": True})
+    node = _det(1)
+    del node["timestamp"]
+    assert "timestamp" not in client._graphql_detection(node)
+
+
+async def test_graphql_buffered_event_is_not_duplicated_by_the_same_rest_detection(
+    hass: HomeAssistant,
+) -> None:
+    """An entry that switches from GraphQL to REST keeps the events GraphQL
+    buffered; the same detection read over REST must merge into them, not add
+    a second copy because REST timestamps carry milliseconds."""
+    from custom_components.birdweather.normalize import _build_recent_events
+
+    from .coordinator_helpers import make_coordinator
+
+    graphql_ts = "2026-12-18T17:58:58-06:00"
+    coord = make_coordinator(hass=hass)
+    graphql_raw = {
+        "detections": [
+            {
+                "id": "1",
+                "cn": "American Robin",
+                "sn": "American Robin sci",
+                "spCode": "amerob",
+                "dt": graphql_ts,
+            }
+        ]
+    }
+    buffered = _build_recent_events(graphql_raw, {}, 1, lambda code: None, 25)
+    assert coord._merge_event_buffer(buffered) is True
+    assert len(coord._event_buffer) == 1
+
+    for fraction in (".500", ".000"):
+        node = _det(1)
+        node["timestamp"] = "2026-12-18T17:58:58" + fraction + "-06:00"
+        client = BirdWeatherRestClient(
+            _Session(lambda p, q, node=node: {"success": True, "detections": [node]}),
+            TOKEN,
+            graphql_client=_graphql({"7": _public_species("7", "amerob")}),
+        )
+        rest_raw = await client.get_raw_detections("x", first=10)
+        assert rest_raw["detections"][0]["dt"] == graphql_ts
+        assert rest_raw["detections"][0]["spCode"] == "amerob"
+        rest_events = _build_recent_events(rest_raw, {}, 1, lambda code: None, 25)
+        coord._merge_event_buffer(rest_events)
+        assert len(coord._event_buffer) == 1
+        assert coord._event_buffer[0]["last_seen"] == graphql_ts

@@ -42,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -150,6 +151,24 @@ def _merge_species(row: dict[str, Any], details: dict[str, Any] | None) -> dict[
         if merged.get(key) in (None, ""):
             merged[key] = value
     return merged
+
+
+# A fractional-second part right after the seconds, e.g. ".5" or ".000".
+_FRACTIONAL_SECONDS = re.compile(r"(T\d{2}:\d{2}:\d{2})\.\d+")
+
+
+def _whole_seconds(timestamp: Any) -> Any:
+    """Drop a timestamp's fractional seconds, keeping its offset as written.
+
+    GraphQL reports detection timestamps to the second; REST adds milliseconds
+    (".000" or a real fraction). The recent-event buffer de-duplicates on the
+    timestamp string, so a REST copy has to read exactly like the GraphQL one,
+    or an entry that switches from GraphQL to REST lists each detection twice.
+    Anything that isn't a string with a fraction is returned unchanged.
+    """
+    if not isinstance(timestamp, str):
+        return timestamp
+    return _FRACTIONAL_SECONDS.sub(r"\1", timestamp, count=1)
 
 
 class BirdWeatherRestClient(BirdWeatherSource):
@@ -283,10 +302,13 @@ class BirdWeatherRestClient(BirdWeatherSource):
     def _graphql_detection(self, node: dict[str, Any]) -> dict[str, Any]:
         """REST detection node -> the shape `raw_detection_from_node` reads.
 
-        The two renames are the only structural differences: REST calls the
-        behavior fields `behavior_key` and `behavior_confidence`.
+        The structural differences are small: REST calls the behavior fields
+        `behavior_key` and `behavior_confidence`, and its `timestamp` carries
+        milliseconds, which are dropped so it matches GraphQL's whole seconds.
         """
         mapped = dict(node)
+        if "timestamp" in mapped:
+            mapped["timestamp"] = _whole_seconds(mapped["timestamp"])
         if mapped.get("behaviorCode") in (None, "") and mapped.get("behavior_key") not in (None, ""):
             mapped["behaviorCode"] = mapped["behavior_key"]
         if mapped.get("behaviorConfidence") is None and mapped.get("behavior_confidence") is not None:

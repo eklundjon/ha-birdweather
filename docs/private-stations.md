@@ -54,6 +54,8 @@ A station the public API can see is read entirely over GraphQL, whether or not a
 | Station time zone for "today" | The station's zone, then Home Assistant's, then UTC | Home Assistant's zone, then UTC. The REST API doesn't report a zone. |
 | Live detections | On when the option is on | The same. The socket is independent of which client runs the poll. |
 
+On an entry that started on the public API and later switched to REST, the PUC hardware sensor entities already exist, so they stay registered and show `unavailable` rather than disappearing.
+
 See [api.md](api.md) for the exact requests, and [troubleshooting.md](troubleshooting.md) if something doesn't load.
 
 ## How the token is handled
