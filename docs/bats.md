@@ -21,8 +21,8 @@ With bat support on, four sensors are added:
 |---|---|---|
 | `sensor.last_bird_detection` | the most recent bird | that detection |
 | `sensor.last_bat_detection` | the most recent bat | that detection |
-| `sensor.bat_count_today` | bat detections in the last 24 hours | none |
-| `sensor.bats_today` | bat species heard in the last 24 hours | the bats, by count |
+| `sensor.bat_detections_24_h` | bat detections in the last 24 hours | none |
+| `sensor.bats_24_h` | bat species heard in the last 24 hours | the bats, by count |
 
 The counts are BirdWeather's own totals over the trailing 24 hours, the same as for **Total detections (24 h)**.
 
@@ -36,7 +36,7 @@ For a bat list, point a list card at the bats sensor:
 
 ```yaml
 type: custom:birdweather-bird-list-card
-entity: sensor.bats_today
+entity: sensor.bats_24_h
 title: Bats
 ```
 

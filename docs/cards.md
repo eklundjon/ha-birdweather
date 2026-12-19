@@ -31,7 +31,7 @@ The card adjusts to whatever size you give it:
 - **Wide cards** (wider than about 3:2) put the photo on the left and the text on the right.
 - **Text size** grows and shrinks with the card.
 
-The card works with any BirdWeather sensor that has a `detections` list. That's eight sensors: `recent_detections`, `last_detection`, `daily_top_species`, `notable_species`, `new_species`, `yearly_top_species`, `rarest_species` and `watched_species`. With [bat support](bats.md) on, `last_bird_detection`, `last_bat_detection` and `bats_today` work too. The sensors that are just a number (`daily_count`, `lifetime_species`, `species_diversity`, `activity_level`, `new_species_window`, `history_start` and `peak_activity_hour`) have no list, so they aren't offered. The card shows the top-ranked bird from the list. If the list is empty, it says "No recent detections."
+The card works with any BirdWeather sensor that has a `detections` list. That's eight sensors: `recent_detections_1_h`, `last_detection`, `top_species_24_h`, `notable_species`, `new_species`, `top_species_baseline`, `rarest_species_7_d` and `watched_species`. With [bat support](bats.md) on, `last_bird_detection`, `last_bat_detection` and `bats_24_h` work too. The sensors that are just a number (`total_detections_24_h`, `lifetime_species`, `species_diversity_24_h`, `activity_vs_typical`, `new_species_30_d`, `detection_history_start` and `peak_activity_hour`) have no list, so they aren't offered. The card shows the top-ranked bird from the list. If the list is empty, it says "No recent detections."
 
 The "5m ago" label updates every minute, so it stays accurate between polls.
 
@@ -48,10 +48,10 @@ The card normally shows the #1 bird. Set `position` to show a different one: `1`
 
 ```yaml
 - type: custom:birdweather-bird-card
-  entity: sensor.backyard_daily_top_species
+  entity: sensor.backyard_top_species_24_h
   position: 1
 - type: custom:birdweather-bird-card
-  entity: sensor.backyard_daily_top_species
+  entity: sensor.backyard_top_species_24_h
   position: 2
 ```
 
@@ -61,7 +61,7 @@ If there aren't that many birds in the list, the card shows its empty message.
 
 Most sensors list one record per species. `last_detection` lists individual detections from a saved list, so a card pointed at it shows the single most recent detection, and keeps showing it through restarts and outages. See [sensors.md](sensors.md#one-record-per-species-or-per-detection).
 
-Since `last_detection` never goes blank, it can't tell you the station has gone silent. For that, watch for `notable_species` going `unknown` or `recent_detections` staying at 0.
+Since `last_detection` never goes blank, it can't tell you the station has gone silent. For that, watch for `notable_species` going `unknown` or `recent_detections_1_h` staying at 0.
 
 ### Tap action
 
@@ -102,7 +102,7 @@ A ranked list of birds. Tap a row to expand it. Works with any sensor that has a
 
 ```yaml
 type: custom:birdweather-bird-list-card
-entity: sensor.backyard_yearly_top_species
+entity: sensor.backyard_top_species_baseline
 title: Top Species               # optional; defaults to the sensor's name
 top: 10                          # how many birds to show (default 10)
 row_size: small                 # small, medium or large (default small)
@@ -164,19 +164,19 @@ sections:
   - type: grid
     cards:
       - type: custom:birdweather-bird-list-card
-        entity: sensor.backyard_yearly_top_species
+        entity: sensor.backyard_top_species_baseline
         title: Top Species
         top: 20
   - type: grid
     cards:
       - type: custom:birdweather-bird-list-card
-        entity: sensor.backyard_daily_top_species
+        entity: sensor.backyard_top_species_24_h
         title: Top species (24 h)
         top: 10
   - type: grid
     cards:
       - type: custom:birdweather-bird-list-card
-        entity: sensor.backyard_rarest_species
+        entity: sensor.backyard_rarest_species_7_d
         title: Rarest species (7 d)
         top: 10
 ```
@@ -218,9 +218,9 @@ Why a list might be empty:
 
 - **`last_detection`**: only before the station's very first detection. After that, its saved list keeps it filled.
 - **`notable_species`**: nothing heard in 24 hours. That's the intended sign the station has gone quiet.
-- **`recent_detections`**: nothing heard in the last hour. Normal at night.
+- **`recent_detections_1_h`**: nothing heard in the last hour. Normal at night.
 
-`daily_count` is a number, not a list, so the cards don't accept it.
+`total_detections_24_h` is a number, not a list, so the cards don't accept it.
 
 ### Photos show 🐦 instead of the bird
 
