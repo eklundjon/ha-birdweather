@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 
 from custom_components.birdweather.const import (
@@ -100,7 +100,7 @@ def events(hass: HomeAssistant) -> list:
         config_entry_id=entry.entry_id, identifiers={(DOMAIN, STATION)}
     )
     captured: list = []
-    hass.bus.async_listen(EVENT_BIRDWEATHER, lambda e: captured.append(e.data))
+    hass.bus.async_listen(EVENT_BIRDWEATHER, callback(lambda e: captured.append(e.data)))
     return captured
 
 
