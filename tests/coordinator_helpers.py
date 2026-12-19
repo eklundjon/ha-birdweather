@@ -101,6 +101,7 @@ def make_coordinator(
     c._diel_station = []
     c._diel_fetched_date = None
     c._stats_imported_date = None
+    c._purge_warned = False
     c._graphql_pending = None
     c._station_tz = None
     c._station_tz_checked_date = None

@@ -146,6 +146,8 @@ The rarity baseline (`topSpecies`), the time-of-day activity, and the date stati
 
 The station's history is folded into `seen_species` until `history_seeded` is saved as true in `species_meta`. A store saved before the flag existed has no `history_seeded` and is seeded once too, even if it already has a long `seen_species` log; otherwise every species the station heard before the integration was set up would fire `new_species` the first time it returned. Folding the history in only adds species that aren't in the log yet, with no date, so first-heard dates already recorded stay as they are.
 
+The log can also lose species. Each poll, `_reconcile_species_log` drops birds that BirdWeather no longer lists and that were first heard at least two days ago, usually misidentifications the station's owner deleted. It leaves the log alone if a large share would go at once, since that's more likely a deleted history. See [api.md](api.md#species-birdweather-no-longer-lists).
+
 Each file is only written when its data changes, tracked with a dirty flag. The split is on purpose. Home Assistant's `Store` rewrites the whole file on any change, so the busy files (`last_seen`, `seven_day`, `recent_events`) and the irreplaceable `seen_species` are kept apart from the per-species details, which only change when a species is heard for the first time. Those details share one file, `species_meta`, so a new species costs one write instead of five.
 
 There's no photo or audio cache on disk. Bird photos are BirdWeather CDN URLs that the cards load directly, and audio streams the soundscape clip in the browser.

@@ -57,6 +57,17 @@ BAT_FETCH_LIMIT = 100
 LAST_DETECTION_EVENT_LIMIT = 50
 NEW_SPECIES_HISTORY_LIMIT = 50
 
+# Species log reconciliation (coordinator._reconcile_species_log). A bird
+# BirdWeather no longer lists is dropped from the log once its first-heard
+# time is this old: long enough for BirdWeather's species lists to include a
+# new species (the REST client's all-time list is cached for the day).
+SPECIES_LOG_GRACE_HOURS = 48
+# More than this share of the log vanishing at once (and at least the minimum
+# count) looks like a deleted history rather than deleted misidentifications,
+# so the log is left alone and a warning points at the troubleshooting docs.
+SPECIES_LOG_PURGE_SHARE = 0.25
+SPECIES_LOG_PURGE_MIN = 5
+
 # Notability tuning (identical model to Haikubox): notability_score =
 # w*rarity + (1-w)*recency over a 24h linear-decay window; w is the
 # user-facing "% weight toward rarity".
