@@ -1019,6 +1019,12 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         feed_min = self.config_entry.options.get(
             CONF_FEED_MIN_CONFIDENCE, DEFAULT_FEED_MIN_CONFIDENCE
         )
+        # Extended silence asks whether the station reported anything at all, so
+        # it looks at the trailing 24h before that filter: filtered-out "maybe"
+        # detections still show the station is up.
+        heard_24h = bool(
+            _filter_by_dt(raw_all, datetime.now(UTC) - timedelta(hours=DAILY_WINDOW_HOURS))
+        )
         if feed_min:
             # A new list, so the cached unfiltered window stays whole.
             raw_all = {
@@ -1364,10 +1370,13 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "recent_events": recent_events_out,
             "notable_detection": notable_out[0] if notable_out else None,
             # The trailing-24h detection list still feeds the 7-day rarest
-            # rollup, notability, and the extended-silence sensor. Distinct key
+            # rollup and notability. Distinct key
             # from the `daily_count` *sensor* (which shows today_total) — the
             # headline count/top-species come from true native totals.
             "detections_24h": daily_count,
+            # Whether any bird detection, of any confidence, arrived in the
+            # trailing 24h (the extended-silence sensor).
+            "heard_24h": heard_24h,
             # True when a very busy station hit DETECTION_SAFETY_LIMIT, so the
             # oldest detections of the 24h window are missing from the lists.
             "detections_truncated": self._detections_truncated,
