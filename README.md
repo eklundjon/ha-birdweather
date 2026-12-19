@@ -10,8 +10,8 @@ This is a Home Assistant integration for [BirdWeather](https://www.birdweather.c
 
 **Before you start:**
 
-- **The station has to be public.** The integration reads BirdWeather's public API without logging in, so you don't need an account or an API token, but it can't see a private station.
-- **You'll need the station's ID**, or you can pick a nearby public station from a list during setup. The ID is the number at the end of the station's URL on [app.birdweather.com](https://app.birdweather.com) (`.../stations/<id>`).
+- **A public station needs nothing else.** The integration reads BirdWeather's public API without logging in, so you don't need an account or an API token. For a **private** station, add its station token during setup ([docs/private-stations.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/private-stations.md)).
+- **You'll need the station's ID** (or, for a private station, its station token), or you can pick a nearby public station from a list during setup. The ID is the number at the end of the station's URL on [app.birdweather.com](https://app.birdweather.com) (`.../stations/<id>`).
 - **Home Assistant 2025.4 or later.**
 - On a bat-edition PUC, leave **Bat support** ticked during setup.
 
@@ -68,10 +68,10 @@ Search HACS for **BirdWeather**, open it, click **Download**, and restart Home A
 
 1. Go to **Settings → Devices & Services → Add Integration**.
 2. Search for **BirdWeather**.
-3. Pick a nearby public station from the list, type a name to search for one, or paste a station ID.
+3. Pick a nearby public station from the list, type a name to search for one, or paste a station ID. For a private station, enter its **Station token** instead (see [docs/private-stations.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/private-stations.md)).
 4. Choose whether to turn on **Bat support**. It's already ticked for a bat-edition PUC (see [docs/bats.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/bats.md)). You can change it later with **Reconfigure**.
 
-To find your station ID, open your station on [app.birdweather.com](https://app.birdweather.com). The ID is the number at the end of the URL (`.../stations/<id>`). The station has to be public for the integration to read it.
+To find your station ID, open your station on [app.birdweather.com](https://app.birdweather.com). The ID is the number at the end of the URL (`.../stations/<id>`). Without a station token, the station has to be public for the integration to read it.
 
 The integration creates a device named after the station, with the sensors above and an "extended silence" binary sensor.
 
@@ -123,6 +123,7 @@ After setup, open the integration's **Configure** dialog for live detections, th
 | Bat support: what it adds, and how bats are kept out of bird counts | [docs/bats.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/bats.md) |
 | Every option and its default, polling on your own schedule, changing the station or bat support | [docs/advanced.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/advanced.md) |
 | Setup errors, the first poll after install, sensors that go offline, cards not updating, diagnostics | [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/troubleshooting.md) |
+| Private stations: adding a station token, when it's used, replacing or removing it, and what differs when the public API can't see the station | [docs/private-stations.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/private-stations.md) |
 | Which BirdWeather queries the integration makes, the live WebSocket feed, how often, and what happens when they fail | [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md) |
 | How the code is organized | [docs/architecture.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/architecture.md) |
 | Development setup, tests, CI, the refactor smoke test | [docs/contributing.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/contributing.md) |
@@ -134,9 +135,9 @@ See [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/m
 ## Known limitations
 
 - **Polling interval vs. live updates.** By default the integration polls every 10 minutes (5 to 60 in the options), so a detection can take that long to show up. Turn on **Live detections** in the options to receive pushed detections over BirdWeather's WebSocket feed within moments (rebuilding from cached feeds without extra API calls); if the feed is unreachable, polling continues as normal. See [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md#live-detections-websocket).
-- **Public stations only.** The integration reads BirdWeather's public API without logging in, so it can't see a private station, even your own.
+- **Private stations need a station token.** Without one the integration reads BirdWeather's public API, which can't see a private station. A token can be stored for any station. While the public API can see the station, polling stays on that API. If a later reload finds the station invisible, the saved token is used to read it over the REST API. That path has no PUC hardware sensors, hourly activity, detection-history start, or long-term statistics backfill, and day boundaries use Home Assistant's time zone. See [docs/private-stations.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/private-stations.md).
 - **Very busy stations.** The first poll fetches every detection of the last 24 hours, page by page, up to a safety limit of 2,000, and later polls only fetch what is newer. A station busier than that leaves out the oldest detections of the window from the 24-hour species lists and new-species tracking, and the `detections_truncated` value in the diagnostics says when it happened. The 24-hour total comes from BirdWeather's own count, so it isn't affected.
-- **Day boundaries.** "Today" follows the station's own time zone, as BirdWeather reports it (falling back to Home Assistant's time zone, then UTC). The 24-hour and 1-hour windows are rolling and don't depend on it. See [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md#day-boundaries-and-time-zones).
+- **Day boundaries.** "Today" follows the station's own time zone, as BirdWeather reports it (falling back to Home Assistant's time zone, then UTC). The 24-hour and 1-hour windows are rolling and don't depend on it. A station read over the REST API has no reported zone, so Home Assistant's zone applies. See [docs/api.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/api.md#day-boundaries-and-time-zones).
 - **Silent calls.** If the station has audio sharing turned off, its recordings are silent, and the play button plays nothing.
 - **Tight photo crops.** BirdWeather's square crops can cut off part of the bird. See [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/troubleshooting.md).
 

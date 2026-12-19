@@ -2,21 +2,21 @@
 
 This page lists every request the integration makes to BirdWeather: which GraphQL queries it sends, when, with what variables, and what it does with the answers. It should be useful when debugging API behavior, estimating request volume, or working out what happens when BirdWeather is unreachable.
 
-The integration only reads from BirdWeather's public GraphQL API, by polling, and listens to BirdWeather's real-time feed for new detections (see [Live detections](#live-detections-websocket)). It never writes anything back.
+The integration reads BirdWeather's public GraphQL API, by polling, and listens to BirdWeather's real-time feed for new detections (see [Live detections](#live-detections-websocket)). It never writes anything back. An entry may also store a station token. On setup and on every reload, if a token is stored, the coordinator asks GraphQL whether it can see the station. A station GraphQL returns stays on the public API. A station GraphQL can't see is read through the station-token REST API, described in [Station-token REST API](#station-token-rest-api) below. Everything before that section is about the GraphQL path.
 
 ## The endpoint
 
-A single GraphQL endpoint serves everything:
+A single GraphQL endpoint serves the public path:
 
 ```
 POST https://app.birdweather.com/graphql
 ```
 
-Every request is anonymous: there's no API token or account. Requests go through Home Assistant's shared `aiohttp` session (`async_get_clientsession(hass)`) with a `User-Agent: ha-birdweather` header. The station ID is a query variable, not a credential.
+Every GraphQL request is anonymous: there's no API token or account. Requests go through Home Assistant's shared `aiohttp` session (`async_get_clientsession(hass)`) with a `User-Agent: ha-birdweather` header. The station ID is a query variable, not a credential. A stored station token does not by itself leave this endpoint. The coordinator stays here while GraphQL can see the station, and uses the REST API below when it can't.
 
 The integration itself never downloads photos or audio. Bird photos are BirdWeather CDN URLs that the cards load directly, with no local copy, and "play the call" streams the soundscape clip in the browser.
 
-**Code:** every query lives in [`client.py`](../custom_components/birdweather/client.py) (`BirdWeatherClient` and the discovery helpers). [`coordinator.py`](../custom_components/birdweather/coordinator.py) runs them on each poll, [`config_flow.py`](../custom_components/birdweather/config_flow.py) uses the discovery queries during setup, and [`statistics.py`](../custom_components/birdweather/statistics.py) uses the daily-history query to fill in long-term statistics.
+**Code:** every GraphQL query lives in [`client.py`](../custom_components/birdweather/client.py) (`BirdWeatherClient` and the discovery helpers); the REST requests live in [`rest_client.py`](../custom_components/birdweather/rest_client.py). [`coordinator.py`](../custom_components/birdweather/coordinator.py) runs them on each poll, [`config_flow.py`](../custom_components/birdweather/config_flow.py) uses the discovery queries during setup, and [`statistics.py`](../custom_components/birdweather/statistics.py) uses the daily-history query to fill in long-term statistics.
 
 ## Queries at a glance
 
@@ -28,6 +28,7 @@ The integration itself never downloads photos or audio. Bird photos are BirdWeat
 | `get_baseline_count` | `station.topSpecies(period:)` | once a day | `[{bird, count}]`, the rarity baseline |
 | `get_overview` | `station { today, baseline, todayTop, life, recent, hist, earliestDetectionAt }` | every poll | BirdWeather's own totals for each period |
 | `get_known_species` | top-level `topSpecies(period: all time, limit: 2000)`, birds only | once, on a fresh install (retried each poll until it succeeds) | the name of every bird species the station has ever recorded |
+| `get_species_by_ids` | `allSpecies(ids:)` | when a REST poll sees species ids it hasn't cached yet | species codes, photo credit and reference links, keyed by id |
 | `get_time_of_day` | `timeOfDayDetectionCounts(period:)` | once a day | activity by hour of day (24 values) |
 | `get_sensors` | `station.sensors` | every poll | PUC hardware readings (or nulls) |
 | `get_daily_history` | `dailyDetectionCounts(period:)` | once a day (statistics) | totals and species counts for each day |
@@ -105,7 +106,7 @@ BirdWeather stores every station's time zone (`station.timezone`, an IANA name s
 - the 7-day `rarest_species` list is keyed by the station's dates, so a late-evening detection stays in the day it was heard
 - the overview's from/to windows (the new-species window and lifetime comparison) are sent with that `timezone`, so BirdWeather reads the dates as days of that zone
 
-The zone falls back in this order: the station's own zone, Home Assistant's configured time zone, then UTC. A zone BirdWeather reports that Python can't resolve is logged once and skipped. If the lookup itself fails (a network blip), the poll carries on with the fallback and tries again on the next poll; a reply with no usable zone (missing, empty or invalid) is asked for again once per local day, so a zone BirdWeather fixes later is picked up without a reload. The zone in use is in the diagnostics as `station_timezone` (`null` means the fallback).
+The zone falls back in this order: the station's own zone, Home Assistant's configured time zone, then UTC. On the REST path `get_station_timezone` returns null, so Home Assistant's zone (then UTC) applies for as long as the entry stays on REST. A zone BirdWeather reports that Python can't resolve is logged once and skipped. If the lookup itself fails (a network blip), the poll carries on with the fallback and tries again on the next poll; a reply with no usable zone (missing, empty or invalid) is asked for again once per local day, so a zone BirdWeather fixes later is picked up without a reload. The zone in use is in the diagnostics as `station_timezone` (`null` means the fallback).
 
 Rolling windows (the last 24 hours, the last hour, a trailing 30 days) are instants rather than calendar days, so the time zone doesn't change them. Stored timestamps stay timezone-aware. Before this, "today" always rolled over at UTC midnight, which for a station in US Pacific time is mid-afternoon and for one in New Zealand is around midday.
 
@@ -113,7 +114,7 @@ The long-term statistics backfill still places each day at midnight of Home Assi
 
 ## Species history (fresh install)
 
-`get_known_species` is one all-time `topSpecies` request for the station's birds (`classifications: ["avian"]`, from 2015-01-01 to today, `limit: 2000`). It returns names only: BirdWeather doesn't expose when a species was first heard. The coordinator makes it until `history_seeded` is saved as true in `species_meta`, so it is retried on the next poll if it fails, even across a restart. An existing install with a saved `seen_species` log and no `history_seeded` flag counts as already seeded, so it is not seeded again. `topSpecies` takes a limit rather than a cursor, and the limit is far above any station's life list, so there is nothing to page through.
+On the GraphQL path, `get_known_species` is one all-time `topSpecies` request for the station's birds (`classifications: ["avian"]`, from 2015-01-01 to today, `limit: 2000`). On the REST path it reads the all-time species list cached for that calendar day (see [Station-token REST API](#station-token-rest-api)) and returns the same kind of name list. It returns names only: BirdWeather doesn't expose when a species was first heard. The coordinator makes it until `history_seeded` is saved as true in `species_meta`, so it is retried on the next poll if it fails, even across a restart. An existing install with a saved `seen_species` log and no `history_seeded` flag counts as already seeded, so it is not seeded again. `topSpecies` takes a limit rather than a cursor, and the limit is far above any station's life list, so there is nothing to page through.
 
 The names go into `seen_species` after the last 24 hours have been recorded with their real first-heard times. Names in the current poll's recent window (birds and bats) are skipped when the history is folded in, so if a species turns up in that window after an earlier history request failed, the live check still handles it and fires `new_species`. A species that only appears in the history is stored with an empty time. It counts as known, so it can't fire `new_species`, and it counts toward `lifetime_species_count` and the watch-list picker, but it isn't listed on `new_species`, which only shows first-time species with a date.
 
@@ -196,6 +197,36 @@ The bird figures use the top-level `counts` and `topSpecies` queries with `class
 
 When Home Assistant's recorder is running, `get_daily_history` fetches each day's totals and species count from the station's first recorded day to today. [`statistics.py`](../custom_components/birdweather/statistics.py) imports them into Home Assistant's long-term statistics, as a running `sum` of detections and a daily `mean` of species. It runs once per calendar day, and running it again changes nothing. See [architecture.md](architecture.md) for why this sets the 2025.4 minimum.
 
+## Station-token REST API
+
+A stored station token (see [private-stations.md](private-stations.md)) is checked once in `_async_setup`, on setup and on every reload. When `get_station` returns a station, the coordinator keeps `BirdWeatherClient`. When it returns nothing, or the check itself fails, the coordinator builds a `BirdWeatherRestClient` ([`rest_client.py`](../custom_components/birdweather/rest_client.py)) for that run. Both clients subclass `BirdWeatherSource` and return the same shapes, so the poll, the sensors and the events don't change. A failed visibility check uses the token so a private station still polls; the next reload asks GraphQL again.
+
+REST requests go to BirdWeather's [REST API v1](https://app.birdweather.com/api/v1/index.html), through the same shared `aiohttp` session and `User-Agent`:
+
+```
+GET https://app.birdweather.com/api/v1/stations/{token}/<endpoint>
+```
+
+The token is the station's authentication token, sent as the path segment that API requires. An unknown token comes back as HTTP 403 (`{"success": false, "message": "Access denied"}`). HTTP 401 and 403 raise `BirdWeatherAuthError`. HTTP 404 raises `BirdWeatherError` (`transport error: HTTP 404`), so a transient 404 does not start re-authentication.
+
+| Client method | REST request | Notes |
+|---|---|---|
+| `get_raw_detections` | `detections?limit=&cursor=&from=&to=&classification=` | Newest first, up to 100 per request. The cursor is the ID of the last detection seen. `period` becomes `from` / `to` (a count and unit is a trailing window; `from` / `to` are passed through). Paging stops when a page contains an id in `stop_at_ids` (that page is kept, `overlapped` is true). A full page that hits `first` sets `truncated`. Bats come from `classification=bat`. |
+| `get_baseline_count` | `species?since=&classification=avian&limit=&page=` | Up to 100 species per page; the count is each species' `detections.total`. `since` is the rarity window, in calendar months. |
+| `get_overview` | `stats` (24 hours, baseline days, all time, bats) and `species` (24 hours, since the new-species cutoff, bats) | Run together. "Today" is the trailing 24 hours (`timezone` is accepted and unused; REST windows are absolute). A species counts as new when its count since the cutoff equals its all-time count. The all-time species list is paged at most once per calendar day and reused by later polls that day, including `get_known_species`. Bat species are only listed when bats were heard. `history_earliest` is always null, so the statistics backfill is skipped. |
+| `get_known_species` | the cached all-time `species?period=all&classification=avian` list | The same daily cache as `get_overview`. Returns each bird's common name. |
+| `station_has_bats` | `stats?since=&classification=bat` | The one-time bat-support decision. |
+| `get_sensors` | none | Returns null, so no PUC entities are created. |
+| `get_time_of_day` | none | Returns `{by_species: {}, station: []}`, so peak hour and the hourly chart stay unknown. |
+| `get_daily_history` | none | Returns `[]`, so there is nothing to import. |
+| `get_station_timezone` | none | Returns null, so day boundaries use Home Assistant's time zone. |
+
+Setup, **Reconfigure** and re-authentication also call `stats` and `detections?limit=1`: the first checks the token, the second reads the station's ID from its newest detection (a token alone doesn't name its station).
+
+REST detection and species rows omit the eBird and alpha codes, photo credit and reference links. Before detections are mapped with `raw_detection_from_node`, and before the overview's top lists are built, the REST client asks the public `allSpecies(ids:)` query for ids it hasn't cached yet and merges those fields in. A failed lookup is logged at debug level and skipped. The missed ids are not cached, so the next poll tries them again. The two REST behavior keys (`behavior_key`, `behavior_confidence`) are renamed to the GraphQL names before that same mapper runs.
+
+**Keeping the token out of logs.** The token is in every REST URL, so the client never repeats a URL: an HTTP failure becomes `transport error: HTTP <status>`, any other transport error has the token (raw and URL-encoded) replaced with `***`, and errors are raised without their chained cause. The diagnostics download redacts it too.
+
 ## Polling cadence
 
 | Constant | Value | Source |
@@ -219,10 +250,12 @@ At the default interval that's a handful of requests every 10 minutes (the detec
 | The rarity baseline query fails | Logged, and the saved baseline is kept. On the very first poll, with no saved baseline, it raises `UpdateFailed` instead, so rarity isn't scored against nothing. |
 | The species history query fails on a fresh install | Logged. The 24-hour seed stands, so nothing fires wrongly during that poll, and the history is requested again on the next one. Whether the history has been folded in is saved as `history_seeded` in `species_meta`, so if Home Assistant restarts before it succeeds, the history is requested again on the next poll. |
 | The live socket can't connect or drops | Not a failure for the entities. Logged once, retried with backoff, and polling continues unchanged (see [Live detections](#live-detections-websocket)). |
+| BirdWeather rejects the station token (REST only: HTTP 401 or 403) on the rarity baseline, the bird detection feed, or the bat feed | `ConfigEntryAuthFailed`: Home Assistant starts re-authentication, and the entities are unavailable until a working token is entered. The same happens on the first poll. HTTP 404 is an ordinary `BirdWeatherError` on those requests, so a transient 404 does not start re-authentication. |
+| The public `allSpecies(ids:)` lookup fails during a REST poll | Logged at debug level. The poll keeps the REST fields, and the missed species ids are tried again next poll. |
 | The overview, sensors, time-of-day or history query fails | Logged, and the affected sensors keep their previous value (or `unknown`). The rest of the poll still completes. |
 
 Failed requests aren't retried within a poll. The next poll tries again. `BirdWeatherError` covers both network errors and GraphQL `errors`, so callers only handle one kind of exception.
 
 ## Diagnostics
 
-The diagnostics download ([`diagnostics.py`](../custom_components/birdweather/diagnostics.py)) includes the latest poll's data and a coordinator summary, with the station ID and name removed. It's safe to attach to a bug report.
+The diagnostics download ([`diagnostics.py`](../custom_components/birdweather/diagnostics.py)) includes the latest poll's data and a coordinator summary, with the station ID, name and station token removed. It's safe to attach to a bug report.

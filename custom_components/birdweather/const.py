@@ -1,10 +1,15 @@
 DOMAIN = "birdweather"
 
-# A BirdWeather station is identified by its public station ID (chosen during
-# onboarding via nearby-station discovery). Unlike Haikubox there is no token
-# for public stations — the GraphQL API serves their data anonymously.
+# A BirdWeather station is identified by its station ID (chosen during
+# onboarding via nearby-station discovery, or pasted). Public stations need no
+# credential — the GraphQL API serves their data anonymously.
 CONF_STATION_ID = "station_id"
 CONF_STATION_NAME = "station_name"
+# Optional station auth token, for a private station (or any station whose owner
+# prefers the authenticated REST API). It's a credential: kept in the entry's
+# data, redacted from diagnostics, and never logged. With no token the entry
+# reads the public GraphQL API exactly as before.
+CONF_STATION_TOKEN = "station_token"
 # Bat support is part of the entry's data, set in the setup flow and changed
 # through reconfigure (not an option): it decides which entities exist. When
 # it's off, bats are ignored entirely; when on, they get their own sensors and
@@ -20,6 +25,8 @@ DEFAULT_RADIUS_KM = 25
 
 # Public GraphQL endpoint (see client.py). No auth for public stations.
 API_URL = "https://app.birdweather.com/graphql"
+# Station-token REST API (see rest_client.py), used when a token is configured.
+REST_API_URL = "https://app.birdweather.com/api/v1"
 
 # How often to poll (seconds). User-tunable via CONF_SCAN_INTERVAL (in MINUTES,
 # 5–60); an options change reloads the entry so a new interval takes effect.

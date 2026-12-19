@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.debounce import Debouncer
@@ -23,8 +24,10 @@ from .client import (
     API_BIRDS,
     BAT,
     BIRD,
+    BirdWeatherAuthError,
     BirdWeatherClient,
     BirdWeatherError,
+    BirdWeatherSource,
     raw_detection_from_node,
 )
 from .const import (
@@ -44,6 +47,7 @@ from .const import (
     CONF_SCAN_INTERVAL,
     CONF_STATION_ID,
     CONF_STATION_NAME,
+    CONF_STATION_TOKEN,
     CONF_WATCHED_EXTRA,
     CONF_WATCHED_SPECIES,
     DAILY_WINDOW_HOURS,
@@ -94,6 +98,7 @@ from .normalize import (
     _wikipedia_url,
 )
 from .realtime import BirdWeatherRealtime
+from .rest_client import BirdWeatherRestClient
 from .statistics import async_import_history_statistics
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,6 +116,14 @@ def _timezone_name(tz: tzinfo) -> str | None:
     if isinstance(tz, ZoneInfo):
         return tz.key
     return "UTC" if tz is UTC else None
+
+
+def _auth_failed() -> ConfigEntryAuthFailed:
+    """A translated ConfigEntryAuthFailed: BirdWeather rejected the station token,
+    which starts Home Assistant's re-authentication flow."""
+    return ConfigEntryAuthFailed(
+        translation_domain=DOMAIN, translation_key="invalid_token"
+    )
 
 
 def _update_failed(
@@ -214,7 +227,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.station_id = station_id
         self.device_name = entry.data.get(CONF_STATION_NAME, "BirdWeather Station")
         self._session = async_get_clientsession(hass)
-        self._client = BirdWeatherClient(self._session)
+        # GraphQL unless _async_setup finds a stored token whose station the
+        # public API can't see. Both clients share BirdWeatherSource, so nothing
+        # below depends on which one this becomes.
+        self._client: BirdWeatherSource = BirdWeatherClient(self._session)
 
         # Rarity baseline (topSpecies counts) — refreshed once per calendar day.
         self._baseline_ranks: dict[str, int] = {}
@@ -462,10 +478,39 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_setup(self) -> None:
         """One-time setup before the first refresh: rehydrate persisted stores,
-        and decide bat support for an entry set up before it existed."""
+        choose GraphQL or REST, and decide bat support for an entry set up
+        before it existed."""
         await self._load_stores()
+        await self._async_select_client()
         if CONF_BAT_SUPPORT not in self.config_entry.data:
             await self._async_decide_bat_support()
+
+    async def _async_select_client(self) -> None:
+        """Use GraphQL whenever it can see the station.
+
+        A stored token is kept for any station. On setup and on every reload
+        this asks GraphQL once: a station it returns stays on BirdWeatherClient,
+        and None (not visible) switches this entry to the token's REST client.
+        A failed check uses the token too, so a private station still polls
+        when the public API can't be reached; the next reload tries again.
+        """
+        token = self.config_entry.data.get(CONF_STATION_TOKEN)
+        if not token:
+            return
+        graphql = self._client
+        try:
+            station = await graphql.get_station(self.station_id)
+        except (aiohttp.ClientError, BirdWeatherError) as err:
+            _LOGGER.debug(
+                "Could not check whether the station is visible to the public API: %s",
+                err,
+            )
+            station = None
+        if station is not None:
+            return
+        self._client = BirdWeatherRestClient(
+            self._session, token, graphql_client=graphql
+        )
 
     async def _async_decide_bat_support(self) -> None:
         """One-time choice for an entry set up before bat support existed.
@@ -854,6 +899,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._baseline_fetched_date = today
                 self._baseline_available = True
                 await self._yearly_store.async_save(self._baseline_items)
+            except BirdWeatherAuthError:
+                raise _auth_failed() from None
             except (aiohttp.ClientError, BirdWeatherError) as err:
                 _LOGGER.warning("Could not fetch rarity baseline: %s", err)
 
@@ -876,6 +923,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if should_poll:
             try:
                 raw_all = await self._async_bird_window()
+            except BirdWeatherAuthError:
+                raise _auth_failed() from None
             except (aiohttp.ClientError, BirdWeatherError) as err:
                 retry_after = getattr(err, "retry_after", None)
                 self._poll_retry_after = (
@@ -903,6 +952,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     bat=True,
                 )
                 bat_all = {"detections": [dict(d) for d in self._bat_window]}
+            except BirdWeatherAuthError:
+                raise _auth_failed() from None
             except (aiohttp.ClientError, BirdWeatherError) as err:
                 _LOGGER.warning("Could not fetch bat detections: %s", err)
                 bat_all = self._cached_bat_window(poll_started)

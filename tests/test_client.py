@@ -80,6 +80,59 @@ async def test_get_station_clean_or_none() -> None:
     assert await c.get_station("42") is None
 
 
+class _SpeciesPages:
+    def __init__(self, payloads: list[dict]) -> None:
+        self._payloads = list(payloads)
+        self.calls: list[dict] = []
+
+    def post(self, url, json=None, headers=None):
+        self.calls.append(json)
+        return _Resp(payload=self._payloads.pop(0))
+
+
+async def test_species_by_ids_batches_and_skips_rows_without_an_id(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "custom_components.birdweather.client._SPECIES_ID_BATCH", 2
+    )
+    session = _SpeciesPages(
+        [
+            {
+                "data": {
+                    "allSpecies": {
+                        "nodes": [
+                            {"id": "1", "ebirdCode": "amerob"},
+                            {"id": 2, "commonName": "Two"},
+                            "skip",
+                            {"commonName": "no id"},
+                        ]
+                    }
+                }
+            },
+            {"data": {"allSpecies": {"nodes": [{"id": "3", "alpha": "BLJA"}]}}},
+        ]
+    )
+    found = await BirdWeatherClient(session).get_species_by_ids(
+        ["1", "1", "  ", None, "2", "3"]  # type: ignore[list-item]
+    )
+    assert set(found) == {"1", "2", "3"}
+    assert found["2"]["commonName"] == "Two"
+    assert [call["variables"] for call in session.calls] == [
+        {"ids": ["1", "2"], "first": 2},
+        {"ids": ["3"], "first": 1},
+    ]
+    query = session.calls[0]["query"]
+    assert "allSpecies(ids: $ids, first: $first)" in query
+    assert "nodes {" in query
+    for field in ("ebirdCode", "alpha", "alpha6", "thumbnailUrl", "imageCredit", "ebirdUrl", "birdweatherUrl"):
+        assert field in query
+
+
+async def test_species_by_ids_with_nothing_to_ask_makes_no_request() -> None:
+    session = _SpeciesPages([])
+    assert await BirdWeatherClient(session).get_species_by_ids([]) == {}
+    assert session.calls == []
+
+
 # ---- _parse_image_credit --------------------------------------------------- #
 
 

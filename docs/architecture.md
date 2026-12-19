@@ -16,8 +16,9 @@ graph TB
     end
     subgraph Runtime
         Coord["coordinator.py<br/>BirdWeatherCoordinator (orchestration)"]
-        Client["client.py<br/>BirdWeatherClient (all GraphQL)"]
+        Client["client.py<br/>BirdWeatherSource + BirdWeatherClient"]
         Realtime["realtime.py<br/>live-detection WebSocket"]
+        RestClient["rest_client.py<br/>BirdWeatherRestClient (station-token REST)"]
         Normalize["normalize.py<br/>parse / score / link helpers"]
         Stats["statistics.py<br/>long-term-statistics backfill"]
         Const["const.py<br/>conf keys + tuning constants"]
@@ -31,6 +32,7 @@ graph TB
     subgraph External
         API["app.birdweather.com/graphql"]
         Cable["cable.birdweather.com/cable<br/>(ActionCable WebSocket)"]
+        RestAPI["app.birdweather.com/api/v1"]
         HAStore["HA .storage/<br/>8 JSON files"]
     end
 
@@ -41,11 +43,14 @@ graph TB
     Coord -- "starts and stops" --> Realtime
     Realtime -- "pushed detections" --> Coord
     Realtime -- "newDetection subscription" --> Cable
+    Coord -- "REST when GraphQL can't see the station" --> RestClient
     Coord -- "transforms with" --> Normalize
     Coord -- "backfills via" --> Stats
     Coord -- "reads constants" --> Const
     Coord -- "persists + rehydrates" --> HAStore
     Client -- "POST query" --> API
+    RestClient -- "GET /stations/{token}/..." --> RestAPI
+    RestClient -- "allSpecies(ids:) for species details" --> API
     Stats -- "GraphQL daily history" --> API
     Sensors -- "read coordinator.data" --> Coord
     Cards -- "read state + attrs" --> Sensors
@@ -60,17 +65,18 @@ custom_components/birdweather/
 ├── __init__.py           # setup and teardown; serves and registers the cards; options reload
 ├── binary_sensor.py      # the extended-silence problem sensor
 ├── card_resources.py     # keeps a Lovelace resource per card, for pages loaded during startup
-├── client.py             # BirdWeatherClient: every GraphQL query (discovery, polling, history)
-├── config_flow.py        # setup (finding the station, bat support), reconfigure, options
+├── client.py             # BirdWeatherSource and BirdWeatherClient: every GraphQL query (discovery, polling, history, species lookup)
+├── config_flow.py        # setup (finding the station or adding a station token, bat support), reconfigure, re-authentication, options
 ├── const.py              # domain, config keys, defaults, event and trigger names
 ├── coordinator.py        # BirdWeatherCoordinator: runs each poll
 ├── device_trigger.py     # new_species, unusual_visitor, watched_species, first_of_day and bat_activity triggers
-├── diagnostics.py        # the diagnostics download, with the station removed
+├── diagnostics.py        # the diagnostics download, with the station and its token removed
 ├── entity.py             # BirdWeatherEntity: shared device info for the platforms
 ├── legacy_card_loader.py # removes the /local card loader that 0.6.0 and 0.7.0 installed
 ├── manifest.json         # the integration's manifest; its version is bumped by hand to release
 ├── normalize.py          # parsing, rarity and notability scoring, link URLs (no HA state)
 ├── realtime.py           # BirdWeatherRealtime: the live-detection WebSocket (no HA state)
+├── rest_client.py        # BirdWeatherRestClient: the station-token REST API, in the GraphQL client's shapes
 ├── statistics.py         # loads the daily history into HA's long-term statistics
 ├── sensor.py             # the sensors, plus the PUC hardware sensors when the station has them
 ├── strings.json          # display names and UI text
@@ -86,7 +92,8 @@ custom_components/birdweather/
 
 [`coordinator.py`](../custom_components/birdweather/coordinator.py) runs each poll in order, holds the data in memory and on disk, and builds the result the sensors read. The parts it uses are separate modules:
 
-- **`client.py`**: `BirdWeatherClient` holds every GraphQL query (discovery, the poll queries and the daily-history query), so all network access is in one place, and it's tested against a fake session.
+- **`client.py`**: `BirdWeatherSource` is the shared interface both clients implement. `BirdWeatherClient` holds every GraphQL query (discovery, the poll queries, the daily-history query, and `allSpecies(ids:)` for species details), so that network access is in one place, and it's tested against a fake session.
+- **`rest_client.py`**: `BirdWeatherRestClient` also subclasses `BirdWeatherSource` (it does not subclass the GraphQL client) and reads a station the public API can't see, through its station token, with the same methods and return shapes. It holds a `BirdWeatherClient` and fills species codes, photo credit and reference links from `allSpecies(ids:)`. The coordinator chooses the client in `_async_setup`, once at the start of the first refresh, including after a reload. With no token it stays on GraphQL. With a token it asks `get_station` once, keeps GraphQL when that returns a station, and switches to REST when GraphQL returns nothing or the check fails. A stored token on a public station is used only if a later reload finds the station invisible. REST raises `BirdWeatherAuthError` for HTTP 401 and 403. HTTP 404 is an ordinary `BirdWeatherError` and does not start re-authentication. The coordinator turns `BirdWeatherAuthError` into `ConfigEntryAuthFailed`. The token stays out of every error message and log line. See [private-stations.md](private-stations.md) and [api.md](api.md).
 - **`normalize.py`**: plain functions for parsing times, the confidence band, time-window filters, turning detections into one record per species, scoring rank, rarity and notability, and building the reference links. Nothing here touches the coordinator or Home Assistant.
 - **`realtime.py`**: the WebSocket client for pushed detections. It speaks ActionCable, filters to the station, reconnects with backoff, and hands each detection to a callback. It never touches Home Assistant, and it is run as a background task of the config entry by the coordinator. See [api.md](api.md#live-detections-websocket).
 - **`statistics.py`**: loads the daily history into long-term statistics. It imports the recorder only when it runs. The coordinator calls it through a small wrapper.
@@ -163,12 +170,12 @@ sequenceDiagram
 
     Note over HA: User adds the integration
     HA->>CF: async_step_user (find and check the station), then async_step_bats
-    CF->>HA: create entry {station_id, station_name, bat_support}
+    CF->>HA: create entry {station_id, station_name, bat_support[, station_token]}
 
     HA->>Init: async_setup_entry(entry)
     Init->>Coord: construct(hass, entry)  # poll interval from options
     Init->>Coord: async_config_entry_first_refresh()
-    Coord->>Coord: _async_setup (load 7 stores) + first poll
+    Coord->>Coord: _async_setup (load 8 stores, choose GraphQL or REST) + first poll
     Init->>HA: entry.add_update_listener(_async_options_updated)
     Init->>HA: forward to sensor + binary_sensor platforms
     Init->>Coord: async_start_realtime()  # background task, if live detections are on
