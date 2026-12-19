@@ -5,7 +5,7 @@ import inspect
 import logging
 from collections import OrderedDict
 from datetime import UTC, date, datetime, timedelta, tzinfo
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -231,6 +231,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # public API can't see. Both clients share BirdWeatherSource, so nothing
         # below depends on which one this becomes.
         self._client: BirdWeatherSource = BirdWeatherClient(self._session)
+        # The GraphQL client while the visibility check is still unanswered
+        # (it failed at setup, so polls use the token in the meantime); None
+        # once the choice is made. See _async_select_client.
+        self._graphql_pending: BirdWeatherClient | None = None
 
         # Rarity baseline (topSpecies counts) — refreshed once per calendar day.
         self._baseline_ranks: dict[str, int] = {}
@@ -489,15 +493,52 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Use GraphQL whenever it can see the station.
 
         A stored token is kept for any station. On setup and on every reload
-        this asks GraphQL once: a station it returns stays on BirdWeatherClient,
-        and None (not visible) switches this entry to the token's REST client.
-        A failed check uses the token too, so a private station still polls
-        when the public API can't be reached; the next reload tries again.
+        this asks GraphQL: a station it returns stays on BirdWeatherClient, and
+        None (not visible) switches this entry to the token's REST client.
+
+        A failed check leaves the choice open. Polls use the token meanwhile,
+        so a private station still polls when the public API can't be reached,
+        and each poll asks again (_async_recheck_client) until GraphQL answers.
+        Staying on GraphQL instead would fail every poll of a private station.
         """
         token = self.config_entry.data.get(CONF_STATION_TOKEN)
         if not token:
             return
-        graphql = self._client
+        # Still the GraphQL client from __init__: setup runs this first.
+        graphql = cast(BirdWeatherClient, self._client)
+        visible = await self._async_station_visible(graphql)
+        if visible:
+            return
+        self._client = BirdWeatherRestClient(
+            self._session, token, graphql_client=graphql
+        )
+        if visible is None:
+            self._graphql_pending = graphql
+
+    async def _async_recheck_client(self) -> None:
+        """Retry a visibility check that failed at setup, once per poll.
+
+        Visible switches the entry to GraphQL; not visible settles it on REST.
+        """
+        graphql = self._graphql_pending
+        if graphql is None:
+            return
+        visible = await self._async_station_visible(graphql)
+        if visible is None:
+            return
+        self._graphql_pending = None
+        if not visible:
+            return
+        _LOGGER.debug("The public API can see the station; switching to it")
+        self._client = graphql
+        # REST has no time zone, hourly curve or daily history, and its empty
+        # answers count as today's check. Ask GraphQL for them on this poll.
+        self._station_tz_checked_date = None
+        self._diel_fetched_date = None
+        self._stats_imported_date = None
+
+    async def _async_station_visible(self, graphql: BirdWeatherClient) -> bool | None:
+        """Whether the public API returns the station; None if it can't be asked."""
         try:
             station = await graphql.get_station(self.station_id)
         except (aiohttp.ClientError, BirdWeatherError) as err:
@@ -505,12 +546,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "Could not check whether the station is visible to the public API: %s",
                 err,
             )
-            station = None
-        if station is not None:
-            return
-        self._client = BirdWeatherRestClient(
-            self._session, token, graphql_client=graphql
-        )
+            return None
+        return station is not None
 
     async def _async_decide_bat_support(self) -> None:
         """One-time choice for an entry set up before bat support existed.
@@ -884,6 +921,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._last_poll_at = poll_started
             self._catchup_pending = False
             self._poll_retry_after = None
+            await self._async_recheck_client()
 
         # Day boundaries follow the station's own time zone (then Home
         # Assistant's, then UTC), so "today" rolls over at the station's
