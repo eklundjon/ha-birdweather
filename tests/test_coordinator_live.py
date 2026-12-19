@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 
 import custom_components.birdweather.coordinator as coordinator_module
@@ -497,7 +497,7 @@ async def test_a_pushed_new_species_fires_its_event(hass: HomeAssistant) -> None
         config_entry_id=entry.entry_id, identifiers={(DOMAIN, STATION_ID)}
     )
     events: list = []
-    hass.bus.async_listen(EVENT_BIRDWEATHER, events.append)
+    hass.bus.async_listen(EVENT_BIRDWEATHER, callback(lambda e: events.append(e)))
 
     c = make_coordinator(
         hass=hass,
