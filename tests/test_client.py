@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from unittest.mock import AsyncMock
+
 import aiohttp
 import pytest
 
@@ -64,6 +67,27 @@ async def test_query_returns_data() -> None:
 async def test_query_transport_error_wrapped() -> None:
     c = _client(exc=aiohttp.ClientError("boom"))
     with pytest.raises(BirdWeatherError, match="transport error"):
+        await c._query("q", {})
+
+
+async def test_query_timeout_wrapped() -> None:
+    c = _client(exc=TimeoutError())
+    with pytest.raises(BirdWeatherError, match="timed out"):
+        await c._query("q", {})
+
+
+async def test_query_invalid_json_wrapped() -> None:
+    c = _client(_Resp())
+    c._session._resp.json = AsyncMock(side_effect=json.JSONDecodeError("x", "{", 1))
+    with pytest.raises(BirdWeatherError, match="invalid JSON"):
+        await c._query("q", {})
+
+
+@pytest.mark.parametrize("payload", [None, []])
+async def test_query_non_object_reply_raises(payload) -> None:
+    # resp.json() returns None for an empty body.
+    c = _client(_Resp(payload=payload))
+    with pytest.raises(BirdWeatherError, match="unexpected response"):
         await c._query("q", {})
 
 

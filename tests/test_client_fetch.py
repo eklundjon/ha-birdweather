@@ -444,12 +444,15 @@ async def test_nearby_stations_sorts_by_distance() -> None:
         {"id": "far", "name": "Far", "coords": {"lat": 46.0, "lon": -93.0}},
         {"id": "near", "name": "Near", "coords": {"lat": 45.01, "lon": -93.0}},
         {"id": "nocoord", "name": "Unknown", "coords": None},
+        {"id": "nolon", "name": "Half", "coords": {"lat": 45.0, "lon": None}},
     ]}}
     out = await _client(data).nearby_stations(45.0, -93.0, radius_km=200)
-    # Nearest first; the coordless station sorts last with distance None.
-    assert [s["id"] for s in out] == ["near", "far", "nocoord"]
+    # Nearest first; stations without both coordinates sort last with
+    # distance None.
+    assert [s["id"] for s in out] == ["near", "far", "nocoord", "nolon"]
     assert out[0]["distance_km"] < out[1]["distance_km"]
-    assert out[-1]["distance_km"] is None
+    assert out[2]["distance_km"] is None
+    assert out[3]["distance_km"] is None
 
 
 def _rate_limited_error(retry_after: str | None) -> aiohttp.ClientResponseError:

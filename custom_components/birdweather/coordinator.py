@@ -8,7 +8,6 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -395,7 +394,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self._station_tz_checked_date != local_today:
                 try:
                     name = await self._client.get_station_timezone(self.station_id)
-                except (aiohttp.ClientError, BirdWeatherError) as err:
+                except BirdWeatherError as err:
                     _LOGGER.debug("Could not fetch the station time zone: %s", err)
                 else:
                     self._station_tz_checked_date = local_today
@@ -541,7 +540,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Whether the public API returns the station; None if it can't be asked."""
         try:
             station = await graphql.get_station(self.station_id)
-        except (aiohttp.ClientError, BirdWeatherError) as err:
+        except BirdWeatherError as err:
             _LOGGER.debug(
                 "Could not check whether the station is visible to the public API: %s",
                 err,
@@ -562,7 +561,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         try:
             found = await self._client.station_has_bats(self.station_id)
-        except (aiohttp.ClientError, BirdWeatherError) as err:
+        except BirdWeatherError as err:
             _LOGGER.debug("Could not check the station for bats: %s", err)
             return
         self._bat_support = found
@@ -951,7 +950,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self._yearly_store.async_save(self._baseline_items)
             except BirdWeatherAuthError:
                 raise _auth_failed() from None
-            except (aiohttp.ClientError, BirdWeatherError) as err:
+            except BirdWeatherError as err:
                 _LOGGER.warning("Could not fetch rarity baseline: %s", err)
 
         if not self._baseline_available:
@@ -967,7 +966,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._diel_by_species = diel["by_species"]
                 self._diel_station = diel["station"]
                 self._diel_fetched_date = today
-            except (aiohttp.ClientError, BirdWeatherError) as err:
+            except BirdWeatherError as err:
                 _LOGGER.warning("Could not fetch time-of-day activity: %s", err)
 
         if should_poll:
@@ -975,11 +974,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raw_all = await self._async_bird_window()
             except BirdWeatherAuthError:
                 raise _auth_failed() from None
-            except (aiohttp.ClientError, BirdWeatherError) as err:
-                retry_after = getattr(err, "retry_after", None)
-                self._poll_retry_after = (
-                    float(retry_after) if retry_after is not None else None
-                )
+            except BirdWeatherError as err:
+                self._poll_retry_after = err.retry_after
                 raise _update_failed(
                     "cannot_connect", self._compute_retry_after(err), error=str(err)
                 ) from err
@@ -1004,7 +1000,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 bat_all = {"detections": [dict(d) for d in self._bat_window]}
             except BirdWeatherAuthError:
                 raise _auth_failed() from None
-            except (aiohttp.ClientError, BirdWeatherError) as err:
+            except BirdWeatherError as err:
                 _LOGGER.warning("Could not fetch bat detections: %s", err)
                 bat_all = self._cached_bat_window(poll_started)
         else:
@@ -1178,7 +1174,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if should_poll and self._history_pending:
             try:
                 known = await self._client.get_known_species(self.station_id, today=today)
-            except (aiohttp.ClientError, BirdWeatherError) as err:
+            except BirdWeatherError as err:
                 _LOGGER.warning("Could not fetch the station's species history: %s", err)
             else:
                 self._history_pending = False
@@ -1300,7 +1296,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     baseline_days=ACTIVITY_BASELINE_DAYS,
                     timezone=_timezone_name(local_tz),
                 )
-            except (aiohttp.ClientError, BirdWeatherError) as err:
+            except BirdWeatherError as err:
                 _LOGGER.warning("Could not fetch station overview: %s", err)
                 overview = {}
             self._cached_overview = overview
@@ -1316,7 +1312,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if should_poll:
             try:
                 sensors = await self._client.get_sensors(self.station_id)
-            except (aiohttp.ClientError, BirdWeatherError) as err:
+            except BirdWeatherError as err:
                 _LOGGER.warning("Could not fetch station sensors: %s", err)
                 sensors = {}
             self._cached_sensors = sensors
@@ -1335,7 +1331,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         today, overview["history_earliest"], _timezone_name(local_tz)
                     )
                     self._stats_imported_date = today
-                except (aiohttp.ClientError, BirdWeatherError) as err:
+                except BirdWeatherError as err:
                     _LOGGER.warning("Could not import history statistics: %s", err)
 
         # Today's top species (true counts), enriched with the rarity baseline.
@@ -1699,13 +1695,13 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             sp for sp in self._seen_species if self._bat_support or not self._is_bat(sp)
         )
 
-    def _compute_retry_after(self, err: Exception) -> float | None:
+    def _compute_retry_after(self, err: BirdWeatherError) -> float | None:
         """The API's Retry-After for a failed request, when it's worth honoring.
 
         Only a delay longer than the poll interval counts: Home Assistant uses
         retry_after as the next interval, so a shorter one would poll sooner.
         """
-        seconds = getattr(err, "retry_after", None)
+        seconds = err.retry_after
         interval = self.update_interval
         if seconds is None or (interval and seconds <= interval.total_seconds()):
             return None

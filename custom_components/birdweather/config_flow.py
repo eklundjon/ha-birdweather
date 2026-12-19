@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import aiohttp
 import voluptuous as vol
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -105,7 +104,7 @@ async def _async_check_token(
         detected = await rest.get_station_id()
     except BirdWeatherAuthError:
         return None, "invalid_auth"
-    except (aiohttp.ClientError, BirdWeatherError):
+    except BirdWeatherError:
         return None, "cannot_connect"
     if station_id and detected and station_id != detected:
         return None, "station_mismatch"
@@ -170,7 +169,7 @@ class BirdWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
                 # A station was chosen (dropdown) or pasted (custom value).
                 try:
                     station = await client.get_station(station_id)
-                except (aiohttp.ClientError, BirdWeatherError):
+                except BirdWeatherError:
                     station = None
                     errors["base"] = "cannot_connect"
                 if not errors and station is None:
@@ -199,7 +198,7 @@ class BirdWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
                     stations = await client.nearby_stations(
                         lat, lon, radius_km=DEFAULT_RADIUS_KM, first=25
                     )
-        except (aiohttp.ClientError, BirdWeatherError):
+        except BirdWeatherError:
             if not errors:
                 errors["base"] = "cannot_connect"
 
@@ -242,14 +241,14 @@ class BirdWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
         station: dict[str, Any] = {"id": station_id, "name": f"Station {station_id}"}
         try:
             public = await BirdWeatherClient(session).get_station(station_id)
-        except (aiohttp.ClientError, BirdWeatherError):
+        except BirdWeatherError:
             public = None
         if public:
             station = public
         try:
             if await BirdWeatherRestClient(session, token).station_has_bats(station_id):
                 station = {**station, "edition": "bat"}
-        except (aiohttp.ClientError, BirdWeatherError):
+        except BirdWeatherError:
             pass
         return station
 
@@ -310,7 +309,7 @@ class BirdWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
                     visible = await BirdWeatherClient(
                         async_get_clientsession(self.hass)
                     ).get_station(str(entry.data[CONF_STATION_ID]))
-                except (aiohttp.ClientError, BirdWeatherError):
+                except BirdWeatherError:
                     errors["base"] = "cannot_connect"
                 else:
                     if visible is None:
