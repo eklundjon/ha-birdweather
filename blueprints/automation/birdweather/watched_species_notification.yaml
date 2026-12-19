@@ -30,13 +30,17 @@ blueprint:
     notification_title:
       name: Notification title
       description: Title of the push notification.
-      default: A watched bird is here! 🐦
+      default: A watched bird is here!
     notification_message:
       name: Notification message
       description: >
         Body of the push notification. The bird's common name is available as
         {{ species }} and the station name as {{ device_name }}.
       default: "{{ species }} — one of your watched species — was just heard at {{ device_name }}."
+
+# Several events can fire in one poll; queue the runs instead of dropping all
+# but the first.
+mode: queued
 
 triggers:
   - trigger: device
