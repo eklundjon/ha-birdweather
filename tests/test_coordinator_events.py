@@ -54,6 +54,31 @@ def _capture(hass: HomeAssistant) -> list:
     return events
 
 
+async def test_detection_without_a_name_does_not_break_the_poll(
+    hass: HomeAssistant,
+) -> None:
+    """The client passes a null commonName through as None. It reads as
+    "Unknown" rather than crashing the new-species check."""
+    _register_device(hass)
+    events = _capture(hass)
+    nameless = _raw(cn=None, sp="", minutes_ago=5)
+    nameless["sn"] = None
+    coord = make_coordinator(
+        hass=hass,
+        client=make_client(baseline=_BASELINE, detections={"detections": [nameless]}),
+        _seen_species={"American Robin": _iso(9999)},
+        _prev_recent_species={"American Robin"},
+    )
+    data = await coord._async_update_data()
+    await hass.async_block_till_done()
+
+    assert [d["species"] for d in data["recent_detections"]] == ["Unknown"]
+    assert data["recent_detections"][0]["scientific_name"] == ""
+    assert [(e.data["type"], e.data["species"]) for e in events][0] == (
+        "new_species", "Unknown"
+    )
+
+
 async def test_new_species_event_fires(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:

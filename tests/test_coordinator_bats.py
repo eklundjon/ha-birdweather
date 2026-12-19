@@ -252,3 +252,64 @@ async def test_bat_feed_failure_keeps_the_poll(hass: HomeAssistant, events) -> N
     data = await c._async_update_data()
     assert data["last_detection"]["species"] == "American Robin"
     assert data["last_bat_detection"] is None
+
+
+async def test_bats_heard_in_the_same_second_are_both_kept(
+    hass: HomeAssistant, events
+) -> None:
+    """Every bat has an empty eBird code, so the event buffer tells bats apart
+    by name."""
+    c, _, _ = _coordinator(
+        hass, bat_support=True, bats=[_bat("Bats", 10), _bat("Hoary Bat", 10)]
+    )
+    data = await c._async_update_data()
+
+    bat_events = [e for e in data["recent_events"] if e["classification"] == "bat"]
+    assert {e["species"] for e in bat_events} == {"Bats", "Hoary Bat"}
+
+
+async def test_watched_bat_lists_its_bat_details(hass: HomeAssistant, events) -> None:
+    hoary = _bat("Hoary Bat", 20)
+    hoary.update(
+        sn="Lasiurus cinereus",
+        image="hoary.jpg",
+        wikipedia_url="https://en.wikipedia.org/wiki/Hoary_bat",
+        image_credit="A. Photographer",
+    )
+    c, _, _ = _coordinator(
+        hass,
+        bat_support=True,
+        options={CONF_WATCHED_SPECIES: ["Hoary Bat", "American Robin"]},
+        bats=[hoary],
+    )
+    data = await c._async_update_data()
+
+    watched = {w["species"]: w for w in data["watched_species"]}
+    bat = watched["Hoary Bat"]
+    assert bat["classification"] == "bat"
+    assert bat["scientific_name"] == "Lasiurus cinereus"
+    assert bat["image_url"] == "hoary.jpg"
+    assert bat["image_credit"] == "A. Photographer"
+    assert bat["wikipedia_url"] == "https://en.wikipedia.org/wiki/Hoary_bat"
+    assert bat["ebird_url"] is None
+    assert "rarity_score" not in bat
+    assert watched["American Robin"]["classification"] == "bird"
+
+
+async def test_turning_bat_support_off_hides_bats_already_recorded(
+    hass: HomeAssistant, events
+) -> None:
+    c, _, _ = _coordinator(
+        hass, bat_support=True, options={CONF_WATCHED_SPECIES: ["Hoary Bat"]}
+    )
+    data = await c._async_update_data()
+    assert data["last_detection"]["species"] == "Bats"
+    assert _species(data["watched_species"]) == {"Hoary Bat"}
+
+    # Reconfigure turns bat support off; the saved buffer and log keep the bats.
+    c._bat_support = False
+    data = await c._async_update_data()
+
+    assert data["last_detection"]["species"] == "American Robin"
+    assert all(e["classification"] == "bird" for e in data["recent_events"])
+    assert data["watched_species"] == []

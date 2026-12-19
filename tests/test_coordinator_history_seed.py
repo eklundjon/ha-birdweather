@@ -214,25 +214,47 @@ async def test_history_retry_leaves_recent_species_to_the_live_check(
     assert coord._history_pending is False
 
 
-# ---- existing logs are left alone ------------------------------------------- #
+# ---- logs saved before the history seed ------------------------------------ #
 
 
-async def test_persisted_log_is_not_reseeded(hass: HomeAssistant) -> None:
-    client = make_client(baseline=_BASELINE, known_species=["Barred Owl", "Wood Thrush"])
-    coord = make_coordinator(hass=hass, client=client)
-    saved = {"American Robin": "2024-01-01T00:00:00+00:00"}
-
-    async def _load():
-        return saved
-
-    coord._store.async_load = _load
+async def test_log_saved_before_the_flag_is_seeded_once(hass: HomeAssistant) -> None:
+    """An install that predates the history seed has a log but no
+    history_seeded flag. It is seeded once, keeping its recorded dates, so a
+    species it hasn't heard since setup doesn't fire new_species."""
+    _register_device(hass)
+    events = _capture(hass)
+    client = make_client(
+        baseline=_BASELINE,
+        detections=_feed(_ROBIN_30M),
+        known_species=["American Robin", "Barred Owl", "Wood Thrush"],
+    )
+    meta_store = _MemoryStore()
+    coord = make_coordinator(
+        hass=hass,
+        client=client,
+        _store=_MemoryStore({"American Robin": "2024-01-01T00:00:00+00:00"}),
+        _meta_store=meta_store,
+    )
     await coord._load_stores()
-    assert coord._history_pending is False
+    assert coord._history_pending is True
 
     await coord._async_update_data()
 
-    client.get_known_species.assert_not_awaited()
-    assert coord._seen_species == saved
+    client.get_known_species.assert_awaited_once()
+    assert coord._seen_species == {
+        "American Robin": "2024-01-01T00:00:00+00:00",
+        "Barred Owl": "",
+        "Wood Thrush": "",
+    }
+    assert coord.lifetime_species_count == 3
+    assert meta_store.data["history_seeded"] is True
+
+    client.get_raw_detections.return_value = _feed(_ROBIN_30M, _OWL_5M)
+    await coord._async_update_data()
+    await hass.async_block_till_done()
+
+    client.get_known_species.assert_awaited_once()
+    assert [e.data["type"] for e in events] == ["first_of_day"]
 
 
 async def test_empty_stored_log_is_seeded(hass: HomeAssistant) -> None:
@@ -284,7 +306,7 @@ async def test_new_species_still_fires_for_a_species_never_heard(
     await coord._async_update_data()
 
     client.get_raw_detections.return_value = _feed(_ROBIN_30M, _OWL_5M, _CARDINAL_5M)
-    await coord._async_update_data()
+    data = await coord._async_update_data()
     await hass.async_block_till_done()
 
     # The owl and the cardinal are also each species' first detection of the day.
@@ -296,7 +318,8 @@ async def test_new_species_still_fires_for_a_species_never_heard(
     assert events[0].data["lifetime_species_count"] == 3
     assert coord._seen_species["Northern Cardinal"] != ""
     # The newcomer, not the undated history, is the latest new species.
-    assert coord._build_last_new_species()["species"] == "Northern Cardinal"
+    assert data["new_detection"]["species"] == "Northern Cardinal"
+    assert data["new_detection"] is data["new_detections"][0]
 
 
 async def test_without_history_a_known_species_would_fire(hass: HomeAssistant) -> None:

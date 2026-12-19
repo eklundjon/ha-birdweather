@@ -73,6 +73,14 @@ Audio is off by default. Turn it on under **Configure → Audio**. Even then, if
 
 On a bat-edition PUC, earlier versions counted bats as birds. Bird counts now leave bats out, so the 24-hour totals, top species, lifetime species, the activity curve and the long-term statistics can drop when you upgrade, and the statistics graph shows a one-time step. Turn on **Bat support** with **Reconfigure** to see the bats on their own sensors. See [bats.md](bats.md).
 
+## New species misses a species after the station's history was deleted
+
+When a station owner has BirdWeather delete detections (for example everything before a date, after moving the station), BirdWeather's figures start over from what's left, but the integration's log of species heard keeps the ones it already recorded. A species the station hasn't heard since then won't fire **New species** when it returns, and the `lifetime_species_count` in `new_species` events stays higher than the **Lifetime species** sensor. Deleted misidentifications have the same effect on a smaller scale.
+
+If the entry was set up after the deletion, nothing needs doing. Otherwise, to start the log over, remove the integration entry and add the station again: removing it deletes the saved log, and the new entry rebuilds it from what BirdWeather has now. The station gets a new device, so automations made from the blueprints need the device picked again, and the options (and a station token, if you use one) need entering again.
+
+**Detection history start** can keep showing the old first detection after a deletion, since BirdWeather doesn't always update the station's first-detection date.
+
 ## The cards don't appear in the dashboard editor
 
 The integration adds `birdweather-bird-card` and `birdweather-bird-list-card` itself when it starts, so you don't need to add them as dashboard resources. If the card picker doesn't list them:

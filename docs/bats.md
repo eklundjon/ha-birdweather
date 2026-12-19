@@ -9,7 +9,7 @@ After you pick a station during setup, a second step asks about **Bat support**.
 If you set the station up before bat support existed, the integration checks once, on the first start after upgrading: if the station is a bat-edition PUC or BirdWeather has bat detections for it in the last 30 days, bat support is turned on for you. Either way you can change it with **Reconfigure**, and it won't be changed for you again.
 
 - **On:** bats are fetched on their own and get their own sensors and events (below).
-- **Off:** bats aren't fetched at all, and turning it off removes the bat sensors.
+- **Off:** bats aren't fetched at all, and turning it off removes the bat sensors. Bats heard while it was on drop out of **Last detection** and **Watched species** too.
 
 Either way, **bird figures never include bats**. The integration asks BirdWeather for birds only when it fetches the detection feed and the totals behind the 24-hour counts, top species, diversity, rarity, lifetime and new species, activity, the time-of-day curve and the long-term statistics. On a bat-edition PUC, bird counts drop when you upgrade, and the long-term statistics show a one-time step.
 

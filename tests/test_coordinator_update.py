@@ -277,6 +277,20 @@ async def test_audio_url_gated_by_option() -> None:
     assert data2["last_detection"]["audio_url"] == "a.mp3"
 
 
+async def test_turning_audio_off_hides_the_saved_last_bird_clip() -> None:
+    """last_bird_detection is a saved record that keeps the clip it was saved
+    with. Turning audio off hides it there too."""
+    client = make_client(baseline=_BASELINE, detections=_detections())
+    coord = make_coordinator(client=client, options={CONF_AUDIO_ENABLED: True})
+    data = await coord._async_update_data()
+    assert data["last_bird_detection"]["audio_url"] == "a.mp3"
+
+    coord.config_entry.options[CONF_AUDIO_ENABLED] = False
+    data = await coord._async_update_data()
+    assert data["last_bird_detection"]["audio_url"] is None
+    assert data["last_detection"]["audio_url"] is None
+
+
 async def test_diel_peak_hour_surfaced() -> None:
     hourly = [0] * 24
     hourly[7] = 99

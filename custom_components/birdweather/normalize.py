@@ -155,14 +155,14 @@ def _normalise_detections(
         if not isinstance(item, dict):
             continue
         sp_code = item.get("spCode", "")
-        key = sp_code or item.get("cn", "Unknown")
+        key = sp_code or item.get("cn") or "Unknown"
         dt_str = item.get("dt")
         parsed = _parse_dt(dt_str)
 
         if key not in by_species:
             by_species[key] = {
-                "species": item.get("cn", "Unknown"),
-                "scientific_name": item.get("sn", ""),
+                "species": item.get("cn") or "Unknown",
+                "scientific_name": item.get("sn") or "",
                 "sp_code": sp_code,
                 "alpha": item.get("alpha"),
                 "alpha6": item.get("alpha6"),
@@ -212,7 +212,7 @@ def _first_seen_per_species(raw: Any) -> dict[str, str]:
     for item in items:
         if not isinstance(item, dict):
             continue
-        sp = item.get("cn", "Unknown")
+        sp = item.get("cn") or "Unknown"
         dt_str = item.get("dt")
         parsed = _parse_dt(dt_str)
         if parsed is None:
@@ -301,12 +301,12 @@ def _build_recent_events(
         dt_str = item.get("dt")
         if not isinstance(dt_str, str) or not dt_str:
             continue
-        species = item.get("cn", "Unknown")
+        species = item.get("cn") or "Unknown"
         sp_code = item.get("spCode", "")
         rank = baseline_ranks.get(species, baseline_species_count)
         events.append({
             "species": species,
-            "scientific_name": item.get("sn", ""),
+            "scientific_name": item.get("sn") or "",
             "sp_code": sp_code,
             "alpha": item.get("alpha"),
             "alpha6": item.get("alpha6"),
