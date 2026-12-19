@@ -176,9 +176,87 @@ async def test_invisible_station_with_a_token_uses_rest(hass: HomeAssistant) -> 
 )
 async def test_visibility_check_error_uses_the_stored_token(hass: HomeAssistant, exc) -> None:
     coord = await _coordinator(hass, **{CONF_STATION_TOKEN: TOKEN})
-    coord._client.get_station = AsyncMock(side_effect=exc)
+    graphql = coord._client
+    graphql.get_station = AsyncMock(side_effect=exc)
     await coord._async_select_client()
     assert isinstance(coord._client, BirdWeatherRestClient)
+    # The choice stays open: each poll asks GraphQL again.
+    assert coord._graphql_pending is graphql
+
+
+async def test_failed_check_is_retried_each_poll_until_graphql_answers(
+    hass: HomeAssistant,
+) -> None:
+    graphql = make_client(
+        baseline=_BASELINE, detections=_DETECTIONS, timezone="America/Chicago"
+    )
+    # Down at setup and on the first poll, then the station is back.
+    graphql.get_station = AsyncMock(
+        side_effect=[BirdWeatherError("down"), BirdWeatherError("down"), {"id": STATION_ID}]
+    )
+    rest = make_client(baseline=_BASELINE, detections=_DETECTIONS)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=STATION_ID,
+        title="Yard",
+        data={
+            CONF_STATION_ID: STATION_ID,
+            CONF_STATION_NAME: "Yard",
+            CONF_BAT_SUPPORT: False,
+            CONF_STATION_TOKEN: TOKEN,
+        },
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.birdweather.async_setup", return_value=True),
+        patch(_COORD_GRAPHQL, return_value=graphql),
+        patch(_COORD_REST, return_value=rest),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coord = entry.runtime_data
+    assert entry.state is ConfigEntryState.LOADED
+    assert coord._client is rest
+    assert graphql.get_station.await_count == 2
+    graphql.get_time_of_day.assert_not_awaited()
+
+    await coord.async_refresh()
+    assert coord.last_update_success
+    assert coord._client is graphql
+    assert coord._graphql_pending is None
+    # REST's empty answers counted as today's check; GraphQL is asked now.
+    graphql.get_station_timezone.assert_awaited()
+    graphql.get_time_of_day.assert_awaited()
+    assert coord.station_timezone == "America/Chicago"
+
+    await coord.async_refresh()
+    assert graphql.get_station.await_count == 3
+
+
+async def test_recheck_that_finds_no_station_settles_on_rest(hass: HomeAssistant) -> None:
+    coord = await _coordinator(hass, **{CONF_STATION_TOKEN: TOKEN})
+    graphql = coord._client
+    graphql.get_station = AsyncMock(side_effect=[BirdWeatherError("down"), None])
+    await coord._async_select_client()
+    rest = coord._client
+
+    await coord._async_recheck_client()
+    await coord._async_recheck_client()
+    assert coord._client is rest
+    assert coord._graphql_pending is None
+    assert graphql.get_station.await_count == 2
+
+
+async def test_recheck_that_fails_again_keeps_the_choice_open(hass: HomeAssistant) -> None:
+    coord = await _coordinator(hass, **{CONF_STATION_TOKEN: TOKEN})
+    graphql = coord._client
+    graphql.get_station = AsyncMock(side_effect=aiohttp.ClientError("down"))
+    await coord._async_select_client()
+    rest = coord._client
+
+    await coord._async_recheck_client()
+    assert coord._client is rest
+    assert coord._graphql_pending is graphql
 
 
 async def test_reload_switches_to_rest_when_the_station_becomes_invisible(

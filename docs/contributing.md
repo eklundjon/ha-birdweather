@@ -49,7 +49,7 @@ The tests in `tests/` are roughly one file per module:
 
 - `test_client.py` and `test_client_fetch.py`: the GraphQL client, including the batched `allSpecies(ids:)` lookup
 - `test_rest_client.py`: the station-token REST client. The token never reaches an error or a log. HTTP 401 and 403 are auth failures and HTTP 404 is not. Public methods on `BirdWeatherSource`, `BirdWeatherClient` and `BirdWeatherRestClient` share one signature. Species details are batched, cached and merged, and a failed lookup is skipped. The all-time species list is fetched once per calendar day.
-- `test_config_flow_token.py` and `test_station_token_entry.py`: setup, reconfigure and re-authentication with a token, which client an entry uses (GraphQL when the station is visible, REST when it isn't, including after a reload), refusing to remove a token the public API still needs, token redaction in diagnostics, and the strings/translations check
+- `test_config_flow_token.py` and `test_station_token_entry.py`: setup, reconfigure and re-authentication with a token, which client an entry uses (GraphQL when the station is visible, REST when it isn't, including after a reload, and retrying a failed visibility check on each poll), refusing to remove a token the public API still needs, token redaction in diagnostics, and the strings/translations check
 - `test_coordinator_pure.py`: the `normalize` helpers
 - `test_coordinator_update.py` and `test_coordinator_events.py`: the poll and the automation events
 - `test_coordinator_bats.py`: bat support

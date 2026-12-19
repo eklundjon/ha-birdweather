@@ -1,6 +1,6 @@
 # Private stations and station tokens
 
-By default the integration reads BirdWeather's public API, which only serves public stations. A **station token** can be stored for any station. On setup and on every reload, if a token is stored, the integration asks the public API whether it can see the station. A station it can see keeps using the public API, including live detections and the PUC sensors. A station it can't see is read through BirdWeather's authenticated REST API with the saved token. An entry without a token behaves exactly as before.
+By default the integration reads BirdWeather's public API, which only serves public stations. A **station token** can be stored for any station. On setup and on every reload, if a token is stored, the integration asks the public API whether it can see the station. A station it can see keeps using the public API, including live detections and the PUC sensors. A station it can't see is read through BirdWeather's authenticated REST API with the saved token. If the public API can't be reached at all, the entry reads through the token for now and asks again on each poll, switching to the public API once it sees the station. An entry without a token behaves exactly as before.
 
 ## What you need
 
