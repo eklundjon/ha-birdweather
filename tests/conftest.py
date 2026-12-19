@@ -38,7 +38,8 @@ def hass_config_dir(tmp_path: Path) -> str:
 def no_live_socket(request):
     """Keep setting up an entry from opening a real WebSocket to BirdWeather.
 
-    Live detections are on by default, so every entry setup would start one.
+    Live detections are off by default, but a test may turn them on, and any
+    entry setup that does would otherwise start one.
     Tests that exercise the socket's start-up mark themselves live_socket and
     supply their own stand-in for the connection.
     """

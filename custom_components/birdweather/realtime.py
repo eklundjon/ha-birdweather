@@ -212,8 +212,9 @@ class BirdWeatherRealtime:
             return
         if result.get("errors"):
             raise CableError(f"the subscription failed: {result['errors']}")
-        payload = (result.get("data") or {}).get("newDetection") or {}
-        node = payload.get("detection")
+        data = result.get("data")
+        payload = data.get("newDetection") if isinstance(data, dict) else None
+        node = payload.get("detection") if isinstance(payload, dict) else None
         if not isinstance(node, dict):
             return
         # The server already filters by station; this guards against it ever not.

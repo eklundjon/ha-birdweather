@@ -120,8 +120,8 @@ DEFAULT_FEED_MIN_CONFIDENCE = 0
 DEFAULT_ALERT_MIN_CONFIDENCE = 0
 
 # Live detections: BirdWeather pushes new detections over a WebSocket (see
-# realtime.py). On by default; polling stays on either way and is what keeps the
-# data complete, so turning this off only gives up the fast updates.
+# realtime.py). Off by default; polling stays on either way and is what keeps
+# the data complete, so turning this on only adds the fast updates.
 CONF_REALTIME_ENABLED = "realtime_enabled"
 DEFAULT_REALTIME_ENABLED = False
 # A pushed detection rebuilds from the cached feeds right away (no API call),

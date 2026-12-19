@@ -342,6 +342,104 @@ async def test_reconnect_catchup_polls_immediately_inside_scan_interval(hass: Ho
     assert data["last_detection"]["species"] == "Barred Owl"
 
 
+# ---- a failing API while pushes keep arriving ------------------------------- #
+
+
+async def test_a_failed_poll_is_not_retried_by_pushes_inside_the_interval(
+    hass: HomeAssistant,
+) -> None:
+    """While the API fails, pushes rebuild from the cache instead of retrying it."""
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    from custom_components.birdweather.client import BirdWeatherError
+
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": [_raw("1", minutes_ago=30)]}
+    )
+    c = make_coordinator(hass=hass, client=client, options={CONF_REALTIME_ENABLED: True})
+    await c._async_update_data()
+
+    c._last_poll_at -= c.update_interval  # the scheduled poll is due
+    client.get_raw_detections.side_effect = BirdWeatherError("transport error: down")
+    attempts = client.get_raw_detections.await_count
+    with pytest.raises(UpdateFailed):
+        await c._async_update_data()
+    assert client.get_raw_detections.await_count == attempts + 1
+
+    for det_id, species, minutes_ago in (("2", "Barred Owl", 3), ("3", "Northern Cardinal", 2), ("4", "Blue Jay", 1)):
+        c._add_pushed_detection(_raw(det_id, cn=species, minutes_ago=minutes_ago))
+        data = await c._async_update_data()
+        assert data["last_detection"]["species"] == species  # rebuilt from the cache
+    assert client.get_raw_detections.await_count == attempts + 1
+
+    # Once the scan interval has passed since the failed attempt, poll again.
+    c._last_poll_at -= c.update_interval
+    with pytest.raises(UpdateFailed):
+        await c._async_update_data()
+    assert client.get_raw_detections.await_count == attempts + 2
+
+
+async def test_a_failed_poll_honours_a_longer_retry_after(hass: HomeAssistant) -> None:
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    from custom_components.birdweather.client import BirdWeatherError
+
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": [_raw("1", minutes_ago=30)]}
+    )
+    c = make_coordinator(hass=hass, client=client, options={CONF_REALTIME_ENABLED: True})
+    await c._async_update_data()
+
+    c._last_poll_at -= c.update_interval
+    client.get_raw_detections.side_effect = BirdWeatherError("429", retry_after=1800)
+    with pytest.raises(UpdateFailed):
+        await c._async_update_data()
+    attempts = client.get_raw_detections.await_count
+
+    # Past the scan interval, but still inside the Retry-After delay.
+    c._last_poll_at -= c.update_interval
+    c._add_pushed_detection(_raw("2", cn="Barred Owl", sp="brdowl", minutes_ago=1))
+    data = await c._async_update_data()
+    assert data["last_detection"]["species"] == "Barred Owl"
+    assert client.get_raw_detections.await_count == attempts
+
+    # Once the Retry-After delay has passed, poll again.
+    c._last_poll_at -= timedelta(seconds=1800)
+    client.get_raw_detections.side_effect = None
+    client.get_raw_detections.return_value = {
+        "detections": [_raw("1", minutes_ago=30)], "overlapped": True,
+    }
+    await c._async_update_data()
+    assert client.get_raw_detections.await_count == attempts + 1
+    assert c._poll_retry_after is None
+
+
+async def test_a_failed_reconnect_catchup_is_cleared_by_the_attempt(
+    hass: HomeAssistant,
+) -> None:
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    from custom_components.birdweather.client import BirdWeatherError
+
+    client = make_client(
+        baseline=_BASELINE, detections={"detections": [_raw("1", minutes_ago=30)]}
+    )
+    c = make_coordinator(hass=hass, client=client, options={CONF_REALTIME_ENABLED: True})
+    await c._async_update_data()
+
+    c._catchup_pending = True
+    client.get_raw_detections.side_effect = BirdWeatherError("transport error: down")
+    attempts = client.get_raw_detections.await_count
+    with pytest.raises(UpdateFailed):
+        await c._async_update_data()
+    assert client.get_raw_detections.await_count == attempts + 1
+    assert c._catchup_pending is False
+
+    c._add_pushed_detection(_raw("2", cn="Barred Owl", sp="brdowl", minutes_ago=1))
+    await c._async_update_data()
+    assert client.get_raw_detections.await_count == attempts + 1
+
+
 # ---- the poll with live detections ------------------------------------------ #
 
 

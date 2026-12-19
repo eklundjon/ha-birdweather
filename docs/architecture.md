@@ -108,7 +108,7 @@ The poll runs one step at a time (no `asyncio.gather`), which keeps the order of
 
 Pushed detections don't take a second path through the code. A push is converted to the same raw shape the poll produces (`raw_detection_from_node` in `client.py`), de-duplicated by detection ID against `_known_ids`, merged straight into the coordinator's in-memory 24-hour window (`_detection_window` for birds, `_bat_window` for bats, with unconfirmed IDs tracked in `_pushed_ids`), and a short-debounced refresh is requested (`LIVE_REFRESH_COOLDOWN`, 3 s).
 
-Inside `_async_update_data`, API calls are gated on the age of the cached feeds (`_last_poll_at` vs. `update_interval`) and `_catchup_pending`. Within a scan interval, a push-triggered refresh makes zero API calls and rebuilds through the exact same pipeline from the cached windows, overview and hardware sensors. Once the cache reaches the scan interval (or after a reconnect catch-up), the refresh polls the API, reconciles any unconfirmed pushes (`_reconcile_window`), and updates the cached feeds.
+Inside `_async_update_data`, API calls are gated on the age of the last poll attempt (`_last_poll_at` vs. `update_interval`, or a longer `Retry-After` from a failed poll) and `_catchup_pending`. The attempt is recorded when the poll starts, so a failed poll is rate-limited the same way as a successful one. Within a scan interval, a push-triggered refresh makes zero API calls and rebuilds through the exact same pipeline from the cached windows, overview and hardware sensors. Once the last attempt reaches the scan interval (or after a reconnect catch-up), the refresh polls the API, reconciles any unconfirmed pushes (`_reconcile_window`), and updates the cached feeds.
 
 ### Why everything funnels through one dict
 

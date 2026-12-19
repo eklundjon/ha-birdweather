@@ -349,7 +349,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._bat_window: list[dict[str, Any]] = []
         self._cached_overview: dict[str, Any] = {}
         self._cached_sensors: dict[str, Any] = {}
+        # When the last poll attempt started (successful or not), and how long
+        # the API asked us to wait after it failed, if it sent a Retry-After.
         self._last_poll_at: datetime | None = None
+        self._poll_retry_after: float | None = None
         self._catchup_pending = False
 
     # ------------------------------------------------------------------
@@ -546,18 +549,24 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Whether this refresh should hit the BirdWeather API.
 
         When live detections are on, push-triggered refreshes rebuild from the
-        cached feeds in memory until the cache is as old as the scan interval
-        or a reconnect catch-up is pending. Gating on cache age ensures a busy
-        station still polls on schedule even though each refresh reschedules
-        the coordinator's periodic timer.
+        cached feeds in memory until the last poll attempt is as old as the
+        scan interval (or as the Retry-After a failed poll was given, if
+        longer), or a reconnect catch-up is pending. Gating on the age of the
+        last attempt, not the last success, keeps a failing API from being
+        retried by every push, and gating on age rather than on what triggered
+        the refresh ensures a busy station still polls on schedule even though
+        each refresh reschedules the coordinator's periodic timer.
         """
         if not self.realtime_enabled or self._last_poll_at is None or self._catchup_pending:
             return True
         interval = self.update_interval
         if interval is None:
             return True
-        age = now - self._last_poll_at
-        return age < timedelta(0) or age >= interval
+        wait = interval.total_seconds()
+        if self._poll_retry_after is not None:
+            wait = max(wait, self._poll_retry_after)
+        age = (now - self._last_poll_at).total_seconds()
+        return age < 0 or age >= wait
 
     def _add_pushed_detection(self, raw: dict[str, Any]) -> None:
         """Merge a pushed detection into the in-memory bird or bat window."""
@@ -813,6 +822,11 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         poll_started = datetime.now(UTC)
         should_poll = self._should_poll(poll_started)
+        if should_poll:
+            # Counted from the attempt, so a failed poll is rate-limited too.
+            self._last_poll_at = poll_started
+            self._catchup_pending = False
+            self._poll_retry_after = None
 
         # Day boundaries follow the station's own time zone (then Home
         # Assistant's, then UTC), so "today" rolls over at the station's
@@ -863,6 +877,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             try:
                 raw_all = await self._async_bird_window()
             except (aiohttp.ClientError, BirdWeatherError) as err:
+                retry_after = getattr(err, "retry_after", None)
+                self._poll_retry_after = (
+                    float(retry_after) if retry_after is not None else None
+                )
                 raise _update_failed(
                     "cannot_connect", self._compute_retry_after(err), error=str(err)
                 ) from err
@@ -1201,8 +1219,6 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.warning("Could not fetch station sensors: %s", err)
                 sensors = {}
             self._cached_sensors = sensors
-            self._last_poll_at = poll_started
-            self._catchup_pending = False
         else:
             sensors = self._cached_sensors
 

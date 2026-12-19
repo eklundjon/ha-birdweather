@@ -137,6 +137,7 @@ def make_coordinator(
     c._cached_overview = {}
     c._cached_sensors = {}
     c._last_poll_at = None
+    c._poll_retry_after = None
     c._catchup_pending = False
     for attr in _STORE_ATTRS:
         setattr(c, attr, FakeStore())

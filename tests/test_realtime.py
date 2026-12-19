@@ -207,6 +207,10 @@ async def test_numeric_station_id_matches() -> None:
         {"identifier": IDENT, "message": {"result": {"data": None}}},
         {"identifier": IDENT, "message": {"result": {"data": {"newDetection": None}}}},
         {"identifier": IDENT, "message": {"result": {"data": {"newDetection": {"detection": "x"}}}}},
+        {"identifier": IDENT, "message": {"result": {"data": "not a dict"}}},
+        {"identifier": IDENT, "message": {"result": {"data": [1, 2]}}},
+        {"identifier": IDENT, "message": {"result": {"data": {"newDetection": "not a dict"}}}},
+        {"identifier": IDENT, "message": {"result": {"data": {"newDetection": [1]}}}},
     ],
 )
 async def test_unusable_frames_are_ignored(frame: Any) -> None:
