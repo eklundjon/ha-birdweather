@@ -219,6 +219,26 @@ async def test_seven_day_store_is_saved_only_when_a_row_changes() -> None:
     assert coord._seven_day_data["2026-12-12"][0]["count"] == 5
 
 
+async def test_last_seen_advances_across_a_utc_offset_change() -> None:
+    # In the hour after a fall-back change, a later detection's string sorts
+    # before the stored one: 01:15-06:00 is half an hour after 01:45-05:00.
+    now = datetime.now(UTC).replace(microsecond=0)
+    stored = (now - timedelta(minutes=40)).astimezone(timezone(timedelta(hours=-5)))
+    heard = (now - timedelta(minutes=10)).astimezone(timezone(timedelta(hours=-6)))
+    assert heard.isoformat() < stored.isoformat()
+    client = make_client(
+        baseline=_BASELINE,
+        detections={"detections": [{
+            "cn": "American Robin", "sn": "Turdus migratorius", "spCode": "amerob",
+            "dt": heard.isoformat(), "confidence": 0.9,
+        }]},
+    )
+    coord = make_coordinator(client=client)
+    coord._last_seen = {"American Robin": stored.isoformat()}
+    await coord._async_update_data()
+    assert coord._last_seen["American Robin"] == heard.isoformat()
+
+
 async def test_timezone_is_looked_up_once() -> None:
     client = make_client(baseline=_BASELINE, timezone="Europe/Berlin")
     coord = make_coordinator(client=client)

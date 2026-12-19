@@ -89,6 +89,7 @@ from .normalize import (
     _filter_by_dt,
     _first_seen_per_species,
     _ml_url,
+    _moment,
     _normalise_detections,
     _parse_dt,
     _peak_hour,
@@ -854,7 +855,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 existing.add(key)
                 added = True
         if added:
-            self._event_buffer.sort(key=lambda e: e.get("last_seen") or "", reverse=True)
+            self._event_buffer.sort(key=lambda e: _moment(e.get("last_seen")), reverse=True)
             del self._event_buffer[LAST_DETECTION_EVENT_LIMIT:]
         return added
 
@@ -1106,7 +1107,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self._cache_image_attr(d.get("sp_code", ""), d):
                 meta_dirty = True
             ts = d.get("last_seen")
-            if ts and ts > self._last_seen.get(sp, ""):
+            if ts and _moment(ts) > _moment(self._last_seen.get(sp)):
                 self._last_seen[sp] = ts
                 last_seen_dirty = True
 
@@ -1134,7 +1135,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._sci_names[sp] = d["scientific_name"]
                     meta_dirty = True
                 ts = d.get("last_seen")
-                if ts and ts > self._last_seen.get(sp, ""):
+                if ts and _moment(ts) > _moment(self._last_seen.get(sp)):
                     self._last_seen[sp] = ts
                     last_seen_dirty = True
                 self._seen_species[sp] = (
@@ -1163,7 +1164,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for d in _normalise_detections(bat_daily_raw, audio_enabled=False):
             sp = d["species"]
             ts = d.get("last_seen")
-            if ts and ts > self._last_seen.get(sp, ""):
+            if ts and _moment(ts) > _moment(self._last_seen.get(sp)):
                 self._last_seen[sp] = ts
                 last_seen_dirty = True
             if fresh_install and sp not in self._seen_species:
@@ -1832,7 +1833,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._event_buffer = [
                 e for e in events if isinstance(e, dict) and e.get("last_seen")
             ]
-            self._event_buffer.sort(key=lambda e: e.get("last_seen") or "", reverse=True)
+            self._event_buffer.sort(key=lambda e: _moment(e.get("last_seen")), reverse=True)
             del self._event_buffer[LAST_DETECTION_EVENT_LIMIT:]
 
         # One-time cleanup of the legacy per-map + .sticky stores now folded into
@@ -2013,7 +2014,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 for sp, fs in self._seen_species.items()
                 if fs and not self._is_bat(sp)
             ),
-            key=lambda kv: kv[1] or "",
+            key=lambda kv: _moment(kv[1]),
             reverse=True,
         )[:NEW_SPECIES_HISTORY_LIMIT]
         denom = max(self._baseline_species_count, 1)
@@ -2078,7 +2079,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "classification": BIRD,
                 **self._image_attribution(sp_code),
             })
-        result.sort(key=lambda x: x.get("last_seen") or "", reverse=True)
+        result.sort(key=lambda x: _moment(x.get("last_seen")), reverse=True)
         return result
 
     # ------------------------------------------------------------------

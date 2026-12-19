@@ -20,6 +20,7 @@ from custom_components.birdweather.normalize import (
     _filter_by_dt,
     _first_seen_per_species,
     _ml_url,
+    _moment,
     _normalise_detections,
     _parse_dt,
     _peak_hour,
@@ -36,6 +37,14 @@ def _iso(minutes_ago: int) -> str:
 
 
 # ---- _parse_dt ------------------------------------------------------------- #
+
+
+def test_moment_orders_by_time_not_by_string() -> None:
+    earlier = "2026-11-01T01:45:00-05:00"
+    later = "2026-11-01T01:15:00-06:00"
+    assert later < earlier
+    assert _moment(later) > _moment(earlier)
+    assert sorted([None, earlier, later], key=_moment, reverse=True) == [later, earlier, None]
 
 
 def test_parse_dt_naive_assumed_utc() -> None:
