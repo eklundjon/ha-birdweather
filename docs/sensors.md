@@ -52,7 +52,7 @@ If a poll fails completely, the integration's sensors become unavailable (see [a
 
 ## PUC hardware sensors
 
-On a BirdWeather PUC, the integration also creates sensors for the hardware on board, but only for the groups of readings your station reports. A BirdNET-Pi or other software station gets none. They're created from the first poll's data.
+On a BirdWeather PUC, the integration also creates sensors for the hardware on board, but only for the groups of readings your station reports. A BirdNET-Pi or other software station gets none. A station read over the REST API gets none either, because that API doesn't report hardware (see [private-stations.md](private-stations.md)). A public station keeps them even when a station token is stored. They're created from the first poll's data.
 
 | Entity | Group | Notes |
 |---|---|---|

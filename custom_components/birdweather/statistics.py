@@ -16,12 +16,12 @@ from homeassistant.core import HomeAssistant
 from .const import DOMAIN
 
 if TYPE_CHECKING:
-    from .client import BirdWeatherClient
+    from .client import BirdWeatherSource
 
 
 async def async_import_history_statistics(
     hass: HomeAssistant,
-    client: BirdWeatherClient,
+    client: BirdWeatherSource,
     station_id: str,
     device_name: str,
     today: date,

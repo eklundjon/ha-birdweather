@@ -59,4 +59,4 @@ This is standard Home Assistant. See [defining a custom polling interval](https:
 
 ## Changing the station or bat support
 
-The station ID is the integration entry's identity, so you can't switch an entry to a different station. **Reconfigure** changes bat support, and only that (see [bats.md](bats.md)). To use a different station, remove the BirdWeather entry and add it again with the new station. Removing an entry also deletes that station's saved history (see [architecture.md](architecture.md)).
+The station ID is the integration entry's identity, so you can't switch an entry to a different station. **Reconfigure** changes bat support (see [bats.md](bats.md)) and the station token (see [private-stations.md](private-stations.md)), and nothing else. A saved token can be removed only while the public API can see the station; while it can't, reconfigure keeps the token. To use a different station, remove the BirdWeather entry and add it again with the new station. Removing an entry also deletes that station's saved history (see [architecture.md](architecture.md)).

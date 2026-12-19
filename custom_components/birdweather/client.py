@@ -1,9 +1,8 @@
 """Thin async client for the BirdWeather public GraphQL API.
 
 BirdWeather exposes a single GraphQL endpoint that serves *public* station
-data anonymously — no token needed (the token/REST surface is only for
-writing or private stations, neither of which a read-only HA integration
-needs). This module covers the three things the integration consumes:
+data anonymously — no token needed. Private stations use the station-token REST
+API instead; see rest_client.py. This module covers the three things the integration consumes:
 
   * station discovery (bounding-box + free-text search) for onboarding,
   * recent detections for a station, and
@@ -19,9 +18,11 @@ imageUrl,thumbnailUrl,ebirdUrl,wikipediaUrl,...}`.
 
 from __future__ import annotations
 
+import abc
 import html
 import math
 import re
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -195,6 +196,37 @@ query stationKnownSpecies($ids: [ID!], $period: InputDuration, $limit: Int) {
 # overview's all-time comparison uses the same figure).
 _KNOWN_SPECIES_LIMIT = 2000
 
+# allSpecies(ids:) is anonymous and accepts a list, but a station's life list
+# is still sent in chunks so one lookup can't become an unbounded query.
+_SPECIES_ID_BATCH = 100
+
+# Species fields read by raw_detection_from_node, _species_attribution and the
+# overview's per-species records. Every name below already appears in a query
+# in this module (plus `id`, which keys the cache and is the argument itself).
+_SPECIES_BY_IDS_QUERY = """
+query speciesByIds($ids: [ID!]!, $first: Int) {
+  allSpecies(ids: $ids, first: $first) {
+    nodes {
+      id
+      classification
+      commonName
+      scientificName
+      ebirdCode
+      alpha
+      alpha6
+      imageUrl
+      thumbnailUrl
+      imageCredit
+      imageLicense
+      imageLicenseUrl
+      ebirdUrl
+      wikipediaUrl
+      birdweatherUrl
+    }
+  }
+}
+"""
+
 
 # Time-of-day ("diel") activity: one BinnedSpeciesCount per species over the
 # period, each with sparse half-hourly bins {key (hour as float), count}. Powers
@@ -332,7 +364,85 @@ class BirdWeatherError(Exception):
         self.retry_after = retry_after
 
 
-class BirdWeatherClient:
+class BirdWeatherAuthError(BirdWeatherError):
+    """Raised when BirdWeather rejects a station token (the REST client only)."""
+
+
+class BirdWeatherSource(abc.ABC):
+    """The methods the coordinator and the statistics importer call.
+
+    Both clients subclass this. Neither subclasses the other: a method the
+    REST client forgot would otherwise run as an anonymous GraphQL call.
+    Methods both can answer are abstract. Anything REST cannot provide has a
+    concrete empty default here, so a new optional feature degrades on a token
+    entry instead of raising AttributeError mid-poll.
+    """
+
+    @abc.abstractmethod
+    async def get_raw_detections(
+        self,
+        station_id: str,
+        first: int = 300,
+        classifications: list[str] | None = None,
+        period: dict[str, Any] | None = None,
+        stop_at_ids: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Recent detections in the pipeline's raw shape, plus truncated/overlapped."""
+
+    @abc.abstractmethod
+    async def get_baseline_count(
+        self, station_id: str, months: int = 1, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        """Rarity baseline as `[{bird, count}]`."""
+
+    @abc.abstractmethod
+    async def get_overview(
+        self,
+        station_id: str,
+        *,
+        today: date,
+        new_species_cutoff: date,
+        baseline_days: int,
+        timezone: str | None = None,
+    ) -> dict[str, Any]:
+        """Per-period aggregates for the activity, diversity and history sensors."""
+
+    @abc.abstractmethod
+    async def station_has_bats(self, station_id: str, days: int = 30) -> bool:
+        """Whether the station has recorded bats in the trailing `days`."""
+
+    @abc.abstractmethod
+    async def get_known_species(self, station_id: str, *, today: date) -> list[str]:
+        """Common names of every bird species the station has ever recorded."""
+
+    async def get_sensors(self, station_id: str) -> dict[str, Any] | None:
+        """No hardware readings. The sensor platform creates no PUC entities."""
+        return None
+
+    async def get_time_of_day(self, station_id: str, days: int = 7) -> dict[str, Any]:
+        """No hourly histogram.
+
+        The coordinator reads `by_species` and `station`. An empty `station`
+        list is falsy, so peak hour and the activity chart stay unknown.
+        """
+        return {"by_species": {}, "station": []}
+
+    async def get_daily_history(
+        self,
+        station_id: str,
+        from_date: date,
+        to_date: date,
+        timezone: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """No per-day rows. The statistics importer treats an empty list as nothing to import."""
+        return []
+
+    async def get_station_timezone(self, station_id: str) -> str | None:
+        """No station zone. The coordinator then uses Home Assistant's zone."""
+        return None
+
+
+class BirdWeatherClient(BirdWeatherSource):
     """Minimal async wrapper over the BirdWeather GraphQL API."""
 
     def __init__(self, session: aiohttp.ClientSession, url: str = API_URL) -> None:
@@ -688,6 +798,36 @@ class BirdWeatherClient:
                 seen.add(cn)
                 names.append(cn)
         return names
+
+    async def get_species_by_ids(
+        self, species_ids: Iterable[str]
+    ) -> dict[str, dict[str, Any]]:
+        """Species records keyed by id, from the anonymous `allSpecies(ids:)` query.
+
+        IDs are de-duplicated and requested in batches. An id the API doesn't
+        return is left out of the dict, so the caller can try it again later
+        instead of caching an empty placeholder. Raises on a failed request.
+        """
+        ordered: list[str] = []
+        seen: set[str] = set()
+        for raw in species_ids:
+            sid = str(raw).strip() if raw is not None else ""
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            ordered.append(sid)
+        found: dict[str, dict[str, Any]] = {}
+        for offset in range(0, len(ordered), _SPECIES_ID_BATCH):
+            chunk = ordered[offset : offset + _SPECIES_ID_BATCH]
+            data = await self._query(
+                _SPECIES_BY_IDS_QUERY, {"ids": chunk, "first": len(chunk)}
+            )
+            nodes = (data.get("allSpecies") or {}).get("nodes") or []
+            for sp in nodes:
+                if not isinstance(sp, dict) or sp.get("id") is None:
+                    continue
+                found[str(sp["id"])] = sp
+        return found
 
     async def get_sensors(self, station_id: str) -> dict[str, Any]:
         """Latest onboard hardware-sensor readings, by sub-suite.

@@ -3,14 +3,16 @@
     "step": {
       "user": {
         "title": "BirdWeather Setup",
-        "description": "Pick a nearby public BirdWeather station, or type a name to search. Found {count} station(s). You can also paste a station ID directly.",
+        "description": "Pick a nearby public BirdWeather station, or type a name to search. Found {count} station(s). You can also paste a station ID directly. For a private station, enter its station token.",
         "data": {
           "search": "Search stations by name",
-          "station_id": "Station"
+          "station_id": "Station",
+          "station_token": "Station token (optional)"
         },
         "data_description": {
           "search": "Leave the station empty and submit to search by name instead of by location.",
-          "station_id": "Choose a station, or paste its numeric station ID."
+          "station_id": "Choose a station, or paste its numeric station ID. With a station token this can be left empty once the station has a detection.",
+          "station_token": "Optional. Your station's authentication token (BirdNET-Pi calls it the BirdWeather ID), stored like a password. Saved for any station, and used when the public API can't see it."
         }
       },
       "bats": {
@@ -25,23 +27,39 @@
       },
       "reconfigure": {
         "title": "Reconfigure {station}",
-        "description": "Change bat support for this station.",
+        "description": "Change bat support or the station token for this station.",
         "data": {
-          "bat_support": "Bat support"
+          "bat_support": "Bat support",
+          "station_token": "New station token",
+          "remove_station_token": "Remove the saved station token"
         },
         "data_description": {
-          "bat_support": "Bats get their own sensors and events. Turning this off removes those and ignores bats entirely. Bird counts never include bats either way."
+          "bat_support": "Bats get their own sensors and events. Turning this off removes those and ignores bats entirely. Bird counts never include bats either way.",
+          "station_token": "Leave empty to keep the current token. A new token has to belong to this station. It's stored even when the station is public, and used if the station later isn't visible to the public API.",
+          "remove_station_token": "Forget the saved token and read the public API. Refused while the public API can't see this station, because the entry would stop working. Ignored if you enter a new token."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Station token rejected",
+        "description": "BirdWeather no longer accepts the station token for {station}. Enter its current station token.",
+        "data": {
+          "station_token": "Station token"
         }
       }
     },
     "error": {
       "cannot_connect": "Could not reach the BirdWeather API. Please try again.",
-      "invalid_station": "No public station was found with that ID.",
+      "invalid_station": "No public station was found with that ID. For a private station, enter its station token.",
+      "invalid_auth": "BirdWeather didn't accept that station token.",
+      "station_id_required": "This station has no detections yet, so its ID can't be read from the token. Enter the station ID as well.",
+      "station_mismatch": "That station token belongs to a different station than the ID.",
+      "token_required_private_station": "This station isn't visible on the public API, so its station token can't be removed. The entry would stop working.",
       "no_selection": "Choose a station from the list, paste a station ID, or enter a search term."
     },
     "abort": {
       "already_configured": "This BirdWeather station is already configured",
-      "reconfigure_successful": "Re-configuration was successful"
+      "reconfigure_successful": "Re-configuration was successful",
+      "reauth_successful": "Re-authentication was successful"
     }
   },
   "options": {
@@ -138,6 +156,7 @@
   },
   "exceptions": {
     "cannot_connect": { "message": "Error communicating with BirdWeather API: {error}" },
+    "invalid_token": { "message": "BirdWeather no longer accepts the station token. Re-authenticate to enter a current one" },
     "no_baseline": { "message": "Rarity baseline not yet available: the station's top-species fetch failed on the first poll and there is no saved baseline. Setup retries on its own" }
   }
 }

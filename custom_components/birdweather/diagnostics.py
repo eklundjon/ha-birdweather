@@ -5,16 +5,23 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_STATION_ID, CONF_STATION_NAME
+from .const import CONF_STATION_ID, CONF_STATION_NAME, CONF_STATION_TOKEN
 from .coordinator import BirdWeatherConfigEntry
 
 # The station id / name identify the station; redact them from diagnostics
 # shared in bug reports. entry.as_dict() exposes the id in several places, so
 # redact them all: data[station_id], the unique_id (which IS the station id), and
 # title / station_name (the station's name). async_redact_data matches these keys
-# at any depth. (The id is semi-public — it appears in app.birdweather.com URLs —
+# at any depth. The station token is a credential, so it is always redacted.
+# (The id is semi-public — it appears in app.birdweather.com URLs —
 # but a bug report needn't broadcast it.)
-TO_REDACT = {CONF_STATION_ID, CONF_STATION_NAME, "unique_id", "title"}
+TO_REDACT = {
+    CONF_STATION_ID,
+    CONF_STATION_NAME,
+    CONF_STATION_TOKEN,
+    "unique_id",
+    "title",
+}
 
 
 async def async_get_config_entry_diagnostics(
