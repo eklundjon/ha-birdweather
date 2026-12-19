@@ -48,13 +48,13 @@ These sensors describe how busy and varied the station has been. They use BirdWe
 
 ### `binary_sensor.extended_silence_24_h`
 
-A station almost never goes a whole day without hearing a bird. If it does, it's usually offline, unpowered, or its microphone or connection has failed. This sensor turns on when that happens, so you can send yourself a notification. It's based on the last 24 hours of detections, and it's in the device's Diagnostic section.
+A station almost never goes a whole day without hearing a bird. If it does, it's usually offline, unpowered, or its microphone or connection has failed. This sensor turns on when that happens, so you can send yourself a notification. It's based on the last 24 hours of bird detections at any confidence, so the **Hide detections below confidence** option can't trigger it, and it's in the device's Diagnostic section.
 
 If a poll fails completely, the integration's sensors become unavailable (see [api.md](api.md#failure-handling)), and this one does too. That way a lost connection reads as "unknown" rather than as a false alarm.
 
 ## PUC hardware sensors
 
-On a BirdWeather PUC, the integration also creates sensors for the hardware on board, but only for the groups of readings your station reports. A BirdNET-Pi or other software station gets none. A station read over the REST API gets none either, because that API doesn't report hardware (see [private-stations.md](private-stations.md)). A public station keeps them even when a station token is stored. They're created from the first poll's data.
+On a BirdWeather PUC, the integration also creates sensors for the hardware on board, but only for the groups of readings your station reports. A BirdNET-Pi or other software station gets none. A station read over the REST API gets none either, because that API doesn't report hardware (see [private-stations.md](private-stations.md)). A public station keeps them even when a station token is stored. They're created on the first poll that reports each group, so a station whose first sensor fetch failed gets them on a later poll.
 
 | Entity | Group | Notes |
 |---|---|---|

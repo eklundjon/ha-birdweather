@@ -89,6 +89,7 @@ from .normalize import (
     _filter_by_dt,
     _first_seen_per_species,
     _ml_url,
+    _moment,
     _normalise_detections,
     _parse_dt,
     _peak_hour,
@@ -854,7 +855,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 existing.add(key)
                 added = True
         if added:
-            self._event_buffer.sort(key=lambda e: e.get("last_seen") or "", reverse=True)
+            self._event_buffer.sort(key=lambda e: _moment(e.get("last_seen")), reverse=True)
             del self._event_buffer[LAST_DETECTION_EVENT_LIMIT:]
         return added
 
@@ -1019,6 +1020,12 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         feed_min = self.config_entry.options.get(
             CONF_FEED_MIN_CONFIDENCE, DEFAULT_FEED_MIN_CONFIDENCE
         )
+        # Extended silence asks whether the station reported anything at all, so
+        # it looks at the trailing 24h before that filter: filtered-out "maybe"
+        # detections still show the station is up.
+        heard_24h = bool(
+            _filter_by_dt(raw_all, datetime.now(UTC) - timedelta(hours=DAILY_WINDOW_HOURS))
+        )
         if feed_min:
             # A new list, so the cached unfiltered window stays whole.
             raw_all = {
@@ -1100,7 +1107,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self._cache_image_attr(d.get("sp_code", ""), d):
                 meta_dirty = True
             ts = d.get("last_seen")
-            if ts and ts > self._last_seen.get(sp, ""):
+            if ts and _moment(ts) > _moment(self._last_seen.get(sp)):
                 self._last_seen[sp] = ts
                 last_seen_dirty = True
 
@@ -1128,7 +1135,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._sci_names[sp] = d["scientific_name"]
                     meta_dirty = True
                 ts = d.get("last_seen")
-                if ts and ts > self._last_seen.get(sp, ""):
+                if ts and _moment(ts) > _moment(self._last_seen.get(sp)):
                     self._last_seen[sp] = ts
                     last_seen_dirty = True
                 self._seen_species[sp] = (
@@ -1157,7 +1164,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for d in _normalise_detections(bat_daily_raw, audio_enabled=False):
             sp = d["species"]
             ts = d.get("last_seen")
-            if ts and ts > self._last_seen.get(sp, ""):
+            if ts and _moment(ts) > _moment(self._last_seen.get(sp)):
                 self._last_seen[sp] = ts
                 last_seen_dirty = True
             if fresh_install and sp not in self._seen_species:
@@ -1305,10 +1312,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Onboard PUC hardware sensors (best-effort). Null sub-suites on a
         # station without that hardware → the sensor platform creates no
-        # entities for them. A blip here leaves the readings stale rather than
-        # failing the poll. The values themselves are stamped onto data so the
-        # hardware entities (conditionally created from the first refresh) read
-        # them; suite presence is what gates entity creation.
+        # entities for them. A blip here doesn't fail the poll: the hardware
+        # entities read unknown until the next successful fetch. Suite presence
+        # gates entity creation, on the first poll that reports each suite.
         if should_poll:
             try:
                 sensors = await self._client.get_sensors(self.station_id)
@@ -1364,10 +1370,13 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "recent_events": recent_events_out,
             "notable_detection": notable_out[0] if notable_out else None,
             # The trailing-24h detection list still feeds the 7-day rarest
-            # rollup, notability, and the extended-silence sensor. Distinct key
+            # rollup and notability. Distinct key
             # from the `daily_count` *sensor* (which shows today_total) — the
             # headline count/top-species come from true native totals.
             "detections_24h": daily_count,
+            # Whether any bird detection, of any confidence, arrived in the
+            # trailing 24h (the extended-silence sensor).
+            "heard_24h": heard_24h,
             # True when a very busy station hit DETECTION_SAFETY_LIMIT, so the
             # oldest detections of the 24h window are missing from the lists.
             "detections_truncated": self._detections_truncated,
@@ -1824,7 +1833,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._event_buffer = [
                 e for e in events if isinstance(e, dict) and e.get("last_seen")
             ]
-            self._event_buffer.sort(key=lambda e: e.get("last_seen") or "", reverse=True)
+            self._event_buffer.sort(key=lambda e: _moment(e.get("last_seen")), reverse=True)
             del self._event_buffer[LAST_DETECTION_EVENT_LIMIT:]
 
         # One-time cleanup of the legacy per-map + .sticky stores now folded into
@@ -1852,7 +1861,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             sp = d["species"]
             existing = today_map.get(sp)
             if existing is None or d.get("rarity_score", 0) >= existing.get("rarity_score", 0):
-                today_map[sp] = {
+                # >= so an equally rare sighting still refreshes count and
+                # last_seen; saved only when the row actually changes.
+                row = {
                     "species": sp,
                     "sp_code": d.get("sp_code", ""),
                     "scientific_name": d.get("scientific_name", ""),
@@ -1861,7 +1872,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "count": d.get("count", 0),
                     "last_seen": d.get("last_seen"),
                 }
-                dirty = True
+                if row != existing:
+                    today_map[sp] = row
+                    dirty = True
 
         self._seven_day_data[today_str] = list(today_map.values())
 
@@ -2001,7 +2014,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 for sp, fs in self._seen_species.items()
                 if fs and not self._is_bat(sp)
             ),
-            key=lambda kv: kv[1] or "",
+            key=lambda kv: _moment(kv[1]),
             reverse=True,
         )[:NEW_SPECIES_HISTORY_LIMIT]
         denom = max(self._baseline_species_count, 1)
@@ -2066,7 +2079,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "classification": BIRD,
                 **self._image_attribution(sp_code),
             })
-        result.sort(key=lambda x: x.get("last_seen") or "", reverse=True)
+        result.sort(key=lambda x: _moment(x.get("last_seen")), reverse=True)
         return result
 
     # ------------------------------------------------------------------

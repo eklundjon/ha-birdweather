@@ -23,7 +23,7 @@ import html
 import math
 import re
 from collections.abc import Iterable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any
 
@@ -722,12 +722,19 @@ class BirdWeatherClient(BirdWeatherSource):
         """
         today_iso = today.isoformat()
         cutoff_iso = new_species_cutoff.isoformat()
+        # `hist` ends the day before `recent` starts, so the two don't share
+        # the cutoff day. With a timezone BirdWeather's `to` also takes in the
+        # following day (verified 2026-12-19), so `hist` reaches the cutoff
+        # day after all and "new" means first heard in the N days after it.
+        # Should BirdWeather fix that, the window grows a day; it never leaves
+        # a gap between the two.
+        hist_end_iso = (new_species_cutoff - timedelta(days=1)).isoformat()
         periods: dict[str, dict[str, Any]] = {
             "today": {"count": 1, "unit": "day"},
             "baseline": {"count": baseline_days, "unit": "day"},
             "life": {"from": _ALLTIME_FROM, "to": today_iso},
             "recent": {"from": cutoff_iso, "to": today_iso},
-            "hist": {"from": _ALLTIME_FROM, "to": cutoff_iso},
+            "hist": {"from": _ALLTIME_FROM, "to": hist_end_iso},
         }
         if timezone:
             for period in periods.values():

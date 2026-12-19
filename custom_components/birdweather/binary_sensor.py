@@ -29,7 +29,9 @@ class BirdWeatherExtendedSilenceSensor(BirdWeatherEntity, BinarySensorEntity):
     """Problem sensor: on when the station has logged no detections in the
     trailing 24-hour window (an "extended silence").
 
-    Derived from the 24-hour `detections_24h` list (empty → nothing heard in 24h).
+    Derived from the coordinator's `heard_24h`: any bird detection in the
+    trailing 24 hours, before the feed confidence filter, since a filtered-out
+    detection still shows the station is reporting.
     When the poll itself fails the coordinator goes unavailable, so this sensor
     is unavailable too — "we don't know" rather than a false problem.
     """
@@ -47,4 +49,4 @@ class BirdWeatherExtendedSilenceSensor(BirdWeatherEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        return not (self.coordinator.data.get("detections_24h") or [])
+        return not self.coordinator.data.get("heard_24h")

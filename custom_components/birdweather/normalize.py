@@ -47,6 +47,19 @@ def _parse_dt(value: Any) -> datetime | None:
     return dt
 
 
+_EARLIEST = datetime.min.replace(tzinfo=UTC)
+
+
+def _moment(value: Any) -> datetime:
+    """Sort and comparison key for an ISO timestamp: the moment it names.
+
+    Comparing the strings themselves goes wrong when their offsets differ, e.g.
+    in the hour after a fall-back DST change. A missing or unparseable value
+    counts as the earliest moment, so it sorts last newest-first.
+    """
+    return _parse_dt(value) or _EARLIEST
+
+
 def _confidence_band(confidence: Any) -> str | None:
     """Qualitative low/medium/high band for a 0–1 confidence (None if unknown).
 
@@ -320,5 +333,5 @@ def _build_recent_events(
             **{k: item.get(k) for k in _ATTR_KEYS},
             **_detection_class(item),
         })
-    events.sort(key=lambda e: e.get("last_seen") or "", reverse=True)
+    events.sort(key=lambda e: _moment(e.get("last_seen")), reverse=True)
     return events[:limit]

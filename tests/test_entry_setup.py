@@ -21,6 +21,7 @@ import custom_components.birdweather as integration
 from custom_components.birdweather import sensor as sensor_platform
 from custom_components.birdweather.const import (
     CONF_BAT_SUPPORT,
+    CONF_FEED_MIN_CONFIDENCE,
     CONF_STATION_ID,
     CONF_STATION_NAME,
     DOMAIN,
@@ -77,17 +78,26 @@ _PUC_SENSORS = {
 
 
 async def _setup_entry(
-    hass: HomeAssistant, *, sensors=None, has_bats=False, **data
+    hass: HomeAssistant,
+    *,
+    sensors=None,
+    has_bats=False,
+    options=None,
+    overview=None,
+    detections=None,
+    **data,
 ) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id=STATION_ID,
         data={CONF_STATION_ID: STATION_ID, CONF_STATION_NAME: "Backyard", **data},
-        options={},
+        options=options or {},
     )
     entry.add_to_hass(hass)
     client = make_client(
-        baseline=_BASELINE, detections=_DETECTIONS, overview=_OVERVIEW,
+        baseline=_BASELINE,
+        detections=detections if detections is not None else _DETECTIONS,
+        overview=overview if overview is not None else _OVERVIEW,
         time_of_day={"by_species": {}, "station": ([0] * 7 + [99] + [0] * 16)},
         sensors=sensors if sensors is not None else {},
         has_bats=has_bats,
@@ -195,6 +205,68 @@ async def test_entry_setup_creates_puc_hardware_entities(hass: HomeAssistant) ->
 
     voc = next(e for e in entities if e.unique_id == f"{STATION_ID}_voc")
     assert hass.states.get(voc.entity_id).attributes["unit_of_measurement"] == "ppm"
+
+
+async def test_hardware_entities_appear_when_a_suite_first_reports(
+    hass: HomeAssistant,
+) -> None:
+    # The first sensor fetch reports nothing (a blip, or an entry that started
+    # on REST); a later poll reports the PUC suites.
+    entry = await _setup_entry(hass, sensors={})
+    registry = er.async_get(hass)
+
+    def _uids() -> list[str]:
+        return [
+            e.unique_id for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        ]
+
+    assert f"{STATION_ID}_temperature" not in _uids()
+
+    coordinator = entry.runtime_data
+    coordinator._client.get_sensors.return_value = _PUC_SENSORS
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    temp = registry.async_get_entity_id("sensor", DOMAIN, f"{STATION_ID}_temperature")
+    assert temp is not None
+    assert hass.states.get(temp).state == "21.5"
+
+    # Later polls don't add them again.
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    uids = _uids()
+    assert len(uids) == len(set(uids))
+    assert sum(uid.startswith(f"{STATION_ID}_") for uid in uids) == 15 + 11 + 1
+
+
+@pytest.mark.parametrize(
+    ("detections", "expected"),
+    [(_DETECTIONS, "off"), ({"detections": []}, "on")],
+)
+async def test_extended_silence_ignores_the_feed_confidence_filter(
+    hass: HomeAssistant, detections, expected
+) -> None:
+    # Every detection is 0.9, below the 95% feed filter: the lists are empty,
+    # but the station did report.
+    entry = await _setup_entry(
+        hass, options={CONF_FEED_MIN_CONFIDENCE: 95}, detections=detections
+    )
+    coordinator = entry.runtime_data
+    assert coordinator.data["detections_24h"] == []
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{STATION_ID}_extended_silence"
+    )
+    assert hass.states.get(entity_id).state == expected
+
+
+async def test_history_start_reads_a_naive_timestamp_as_utc(hass: HomeAssistant) -> None:
+    entry = await _setup_entry(
+        hass, overview={**_OVERVIEW, "history_earliest": "2024-01-01T08:30:00"}
+    )
+    assert entry.state is ConfigEntryState.LOADED
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{STATION_ID}_history_start"
+    )
+    assert hass.states.get(entity_id).state == "2024-01-01T08:30:00+00:00"
 
 
 def test_sensor_module_avoids_deprecated_ppm_constant(caplog: pytest.LogCaptureFixture) -> None:
