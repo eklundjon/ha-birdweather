@@ -38,6 +38,16 @@ These behave differently on purpose:
 - **`last_detection`** reads a saved list of the most recent detections (`.storage/birdweather.<station_id>.recent_events`), loaded again on startup, so it survives restarts and outages. It's only `unknown` before the station's very first detection.
 - **`notable_species`** isn't saved, on purpose. It's the most notable bird of the last 24 hours, so it goes to `unknown` (with the bird-off icon) when nothing has been heard for 24 hours. During an outage, that's the sign to expect. Check the BirdWeather app to see whether the station is still hearing birds.
 
+## New detections only show up every ten minutes
+
+**Live detections** is off by default, so new detections appear on the regular poll interval unless you turn it on. If you turned it on and detections still only show up at the poll interval, check, in order:
+
+1. **Is it on?** Open the integration's **Configure** dialog and make sure **Live detections** is ticked. Download the diagnostics and look at `realtime_enabled` and `realtime_connected` under `coordinator`.
+2. **Is it connected?** If `realtime_connected` is `false` while `realtime_enabled` is `true`, look in **Settings → System → Logs** for "BirdWeather live detections unavailable". The message gives the reason (a refused connection, a rejected subscription, a timeout) and when the next attempt is. The integration retries on its own, waiting longer each time, up to five minutes.
+3. **Can Home Assistant reach it?** The feed is a WebSocket to `cable.birdweather.com` on port 443. A proxy, firewall or DNS filter that blocks WebSockets, or that blocks that host while allowing `app.birdweather.com`, stops the feed but not the polling.
+
+While the feed is down nothing is lost: polling continues, and one catch-up poll runs as soon as the feed reconnects.
+
 ## The "play the call" button does nothing
 
 Audio is off by default. Turn it on under **Configure → Audio**. Even then, if your station has audio sharing turned off, its soundscapes are silent: the button appears but plays nothing, since the integration plays BirdWeather's clip as it is and can't tell that it's silent. FLAC also may not play in some browsers.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -20,6 +22,7 @@ from custom_components.birdweather.const import (
     CONF_NEW_SPECIES_WINDOW_DAYS,
     CONF_NOTABLE_RARITY_WEIGHT,
     CONF_RARITY_PERIOD_MONTHS,
+    CONF_REALTIME_ENABLED,
     CONF_RECENT_WINDOW_HOURS,
     CONF_SCAN_INTERVAL,
     CONF_STATION_ID,
@@ -227,6 +230,7 @@ async def test_options_flow_saves_values(hass: HomeAssistant) -> None:
             CONF_FEED_MIN_CONFIDENCE: 50,
             CONF_ALERT_MIN_CONFIDENCE: 75,
             CONF_AUDIO_ENABLED: True,
+            CONF_REALTIME_ENABLED: False,
             CONF_WATCHED_SPECIES: [],
             CONF_WATCHED_EXTRA: "Snowy Owl",
             SECTION_ADVANCED: {
@@ -240,6 +244,7 @@ async def test_options_flow_saves_values(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_NOTABLE_RARITY_WEIGHT] == 80
     assert entry.options[CONF_AUDIO_ENABLED] is True
+    assert entry.options[CONF_REALTIME_ENABLED] is False
     assert entry.options[CONF_WATCHED_EXTRA] == "Snowy Owl"
     # Advanced section is flattened to top-level options the coordinator reads.
     assert SECTION_ADVANCED not in entry.options
@@ -271,3 +276,40 @@ async def test_options_flow_prefills_saved_values(hass: HomeAssistant) -> None:
         if getattr(m, "schema", None) == CONF_NOTABLE_RARITY_WEIGHT
     )
     assert weight_default == 55
+
+
+def _option_default(result, key):
+    return next(
+        m.default() for m in result["data_schema"].schema if getattr(m, "schema", None) == key
+    )
+
+
+async def test_options_flow_live_detections_default_off(hass: HomeAssistant) -> None:
+    entry = _entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _option_default(result, CONF_REALTIME_ENABLED) is False
+
+
+async def test_options_flow_prefills_live_detections_on(hass: HomeAssistant) -> None:
+    entry = _entry(hass, **{CONF_REALTIME_ENABLED: True})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _option_default(result, CONF_REALTIME_ENABLED) is True
+
+
+async def test_options_form_fields_are_all_described(hass: HomeAssistant) -> None:
+    """Every field in the options form has a label and a description, and the
+    English translation file matches strings.json."""
+    base = Path(__file__).parent.parent / "custom_components" / "birdweather"
+    strings = json.loads((base / "strings.json").read_text(encoding="utf-8"))
+    english = json.loads((base / "translations" / "en.json").read_text(encoding="utf-8"))
+    assert strings == english
+
+    entry = _entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    step = strings["options"]["step"]["init"]
+    for marker in result["data_schema"].schema:
+        key = getattr(marker, "schema", None)
+        if key == SECTION_ADVANCED:
+            continue
+        assert key in step["data"], key
+        assert key in step["data_description"], key

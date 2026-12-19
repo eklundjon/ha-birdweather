@@ -38,6 +38,8 @@ async def test_diagnostics_redacts_station_identity(hass: HomeAssistant) -> None
         baseline_fetched_date=date(2026, 6, 15),
         lifetime_species_count=87,
         station_timezone="Europe/Berlin",
+        realtime_enabled=True,
+        realtime_connected=False,
         data={"recent_detections": []},
     )
 
@@ -60,6 +62,8 @@ async def test_diagnostics_redacts_station_identity(hass: HomeAssistant) -> None
     assert coord["baseline_fetched_date"] == "2026-06-15"
     assert coord["lifetime_species_count"] == 87
     assert coord["station_timezone"] == "Europe/Berlin"
+    assert coord["realtime_enabled"] is True
+    assert coord["realtime_connected"] is False
     assert diag["data"] == {"recent_detections": []}
 
 
@@ -78,6 +82,8 @@ async def test_diagnostics_handles_unfetched_baseline(hass: HomeAssistant) -> No
         baseline_fetched_date=None,
         lifetime_species_count=0,
         station_timezone=None,
+        realtime_enabled=False,
+        realtime_connected=False,
         data=None,
     )
 

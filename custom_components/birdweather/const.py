@@ -119,6 +119,19 @@ CONF_ALERT_MIN_CONFIDENCE = "alert_min_confidence"
 DEFAULT_FEED_MIN_CONFIDENCE = 0
 DEFAULT_ALERT_MIN_CONFIDENCE = 0
 
+# Live detections: BirdWeather pushes new detections over a WebSocket (see
+# realtime.py). Off by default; polling stays on either way and is what keeps
+# the data complete, so turning this on only adds the fast updates.
+CONF_REALTIME_ENABLED = "realtime_enabled"
+DEFAULT_REALTIME_ENABLED = False
+# A pushed detection rebuilds from the cached feeds right away (no API call),
+# and further pushes are batched for this many seconds to coalesce a burst.
+LIVE_REFRESH_COOLDOWN = 3.0
+# Detection ids remembered to ignore a push the poll (or an earlier push) has
+# already delivered, and the cap on pushed detections held until a poll lists them.
+KNOWN_DETECTION_IDS_LIMIT = 2000
+LIVE_DETECTION_LIMIT = 200
+
 # Master switch for "play the call" (in-browser detection audio). Opt-in: off by
 # default. The feature is beta: BirdWeather soundscapes are silent when a station
 # has audio sharing disabled, and — unlike the local Haikubox cache — we stream

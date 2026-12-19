@@ -29,6 +29,7 @@ from typing import Any
 import aiohttp
 
 API_URL = "https://app.birdweather.com/graphql"
+USER_AGENT = "ha-birdweather"
 
 # BirdWeather launched ~2021; this lower bound is "before any station existed"
 # and serves as the from-edge of all-time windows (the API's from/to InputDuration
@@ -58,19 +59,10 @@ query stations($query: String, $first: Int, $ne: InputLocation, $sw: InputLocati
 # for, so larger samples are fetched as cursor pages of this size.
 _DETECTION_PAGE_SIZE = 100
 
-_DETECTIONS_QUERY = """
-query stationDetections(
-  $id: ID!, $first: Int, $after: String, $classifications: [String!],
-  $period: InputDuration
-) {
-  station(id: $id) {
-    id
-    name
-    detections(
-      first: $first, after: $after, classifications: $classifications, period: $period
-    ) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
+# The fields of a Detection the integration reads. Shared by the poll query and
+# the live subscription (realtime.py), so a pushed detection has exactly the
+# shape of a polled one.
+DETECTION_FIELDS = """
         id
         timestamp
         confidence
@@ -96,11 +88,29 @@ query stationDetections(
           wikipediaUrl
           birdweatherUrl
         }
-      }
+"""
+
+_DETECTIONS_QUERY = (
+    """
+query stationDetections(
+  $id: ID!, $first: Int, $after: String, $classifications: [String!],
+  $period: InputDuration
+) {
+  station(id: $id) {
+    id
+    name
+    detections(
+      first: $first, after: $after, classifications: $classifications, period: $period
+    ) {
+      pageInfo { hasNextPage endCursor }
+      nodes {"""
+    + DETECTION_FIELDS
+    + """}
     }
   }
 }
 """
+)
 
 _TOP_SPECIES_QUERY = """
 query stationTopSpecies($id: ID!, $ids: [ID!], $period: InputDuration, $limit: Int) {
@@ -334,7 +344,7 @@ class BirdWeatherClient:
             async with self._session.post(
                 self._url,
                 json={"query": document, "variables": variables},
-                headers={"User-Agent": "ha-birdweather"},
+                headers={"User-Agent": USER_AGENT},
             ) as resp:
                 resp.raise_for_status()
                 payload = await resp.json()
@@ -535,34 +545,11 @@ class BirdWeatherClient:
         nodes, truncated, overlapped = await self._fetch_detection_nodes(
             station_id, first, classifications, period, stop_at_ids
         )
-        out: list[dict[str, Any]] = []
-        for n in nodes:
-            sp = n.get("species") or {}
-            out.append(
-                {
-                    "cn": sp.get("commonName"),
-                    "sn": sp.get("scientificName"),
-                    "spCode": sp.get("ebirdCode") or "",
-                    "alpha": sp.get("alpha"),
-                    "alpha6": sp.get("alpha6"),
-                    "dt": n.get("timestamp"),
-                    # BirdWeather's detection ID, so a later poll can recognise
-                    # detections it already holds.
-                    "id": str(n["id"]) if n.get("id") is not None else None,
-                    "image": sp.get("imageUrl"),
-                    "audio": (n.get("soundscape") or {}).get("url"),
-                    "confidence": n.get("confidence"),
-                    "ebird_url": sp.get("ebirdUrl"),
-                    "wikipedia_url": sp.get("wikipediaUrl"),
-                    "birdweather_url": sp.get("birdweatherUrl"),
-                    "classification": _classification(sp),
-                    "behavior": n.get("behavior"),
-                    "behavior_code": n.get("behaviorCode"),
-                    "behavior_confidence": n.get("behaviorConfidence"),
-                    **_species_attribution(sp),
-                }
-            )
-        return {"detections": out, "truncated": truncated, "overlapped": overlapped}
+        return {
+            "detections": [raw_detection_from_node(n) for n in nodes],
+            "truncated": truncated,
+            "overlapped": overlapped,
+        }
 
     async def get_baseline_count(
         self, station_id: str, months: int = 1, limit: int = 200
@@ -866,6 +853,37 @@ def _clean_station(node: dict[str, Any]) -> dict[str, Any]:
         "state": node.get("state"),
         "coords": node.get("coords"),
         "latest_detection_at": node.get("latestDetectionAt"),
+    }
+
+
+def raw_detection_from_node(node: dict[str, Any]) -> dict[str, Any]:
+    """Map a BirdWeather Detection node onto the coordinator's raw-detection shape.
+
+    Used for polled detections and for ones pushed over the live socket, so the
+    pipeline can't tell them apart. "id" is the detection's own id (None if the
+    API didn't send one); it is how a pushed detection is matched to a polled one.
+    """
+    sp = node.get("species") or {}
+    detection_id = node.get("id")
+    return {
+        "id": str(detection_id) if detection_id is not None else None,
+        "cn": sp.get("commonName"),
+        "sn": sp.get("scientificName"),
+        "spCode": sp.get("ebirdCode") or "",
+        "alpha": sp.get("alpha"),
+        "alpha6": sp.get("alpha6"),
+        "dt": node.get("timestamp"),
+        "image": sp.get("imageUrl"),
+        "audio": (node.get("soundscape") or {}).get("url"),
+        "confidence": node.get("confidence"),
+        "ebird_url": sp.get("ebirdUrl"),
+        "wikipedia_url": sp.get("wikipediaUrl"),
+        "birdweather_url": sp.get("birdweatherUrl"),
+        "classification": _classification(sp),
+        "behavior": node.get("behavior"),
+        "behavior_code": node.get("behaviorCode"),
+        "behavior_confidence": node.get("behaviorConfidence"),
+        **_species_attribution(sp),
     }
 
 
