@@ -804,13 +804,15 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _merge_event_buffer(self, poll_events: list[dict[str, Any]]) -> bool:
         """Merge this poll's events into the rolling last-N buffer that backs
-        last_detection. De-duped by (sp_code, last_seen), newest-first, capped at
-        LAST_DETECTION_EVENT_LIMIT. Returns whether the buffer changed (→ persist).
+        last_detection. De-duped by species and last_seen, newest-first, capped
+        at LAST_DETECTION_EVENT_LIMIT. Returns whether the buffer changed
+        (→ persist). The species is its eBird code, or its name when it has
+        none (every bat), so two bats heard in the same second both stay.
         """
-        existing = {(e.get("sp_code"), e.get("last_seen")) for e in self._event_buffer}
+        existing = {self._event_key(e) for e in self._event_buffer}
         added = False
         for ev in poll_events:
-            key = (ev.get("sp_code"), ev.get("last_seen"))
+            key = self._event_key(ev)
             if ev.get("last_seen") and key not in existing:
                 self._event_buffer.append(dict(ev))
                 existing.add(key)
@@ -820,16 +822,26 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             del self._event_buffer[LAST_DETECTION_EVENT_LIMIT:]
         return added
 
+    @staticmethod
+    def _event_key(event: dict[str, Any]) -> tuple[Any, Any]:
+        return (event.get("sp_code") or event.get("species"), event.get("last_seen"))
+
     def _buffer_view(self, audio_enabled: bool) -> list[dict[str, Any]]:
         """Display copies of the event buffer for last_detection: fresh image_url
         (a species' photo may have been cached after the event was buffered) and
         current rarity scores, without mutating the stored buffer. audio_url is
         gated on the current audio_enabled option so toggling audio off hides the
-        play button; _with_links (applied by the caller) stamps reference links."""
-        view = [dict(e) for e in self._event_buffer]
-        for e in view:
+        play button; _with_links (applied by the caller) stamps reference links.
+        Bats buffered while bat support was on are left out once it's off."""
+        view = []
+        for stored in self._event_buffer:
+            e = dict(stored)
             # Events buffered before bat support existed carry no classification.
             e.setdefault("classification", BIRD)
+            if e["classification"] == BAT and not self._bat_support:
+                continue
+            view.append(e)
+        for e in view:
             img = self._image_urls.get(e.get("sp_code"))
             if img:
                 e["image_url"] = img
@@ -1308,6 +1320,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # live — head + list drain to None / [] with the 24h window.
         recent_events_out = _ranked(self._with_links(self._buffer_view(audio_enabled)))
         notable_out = _ranked(self._with_links(notable))
+        new_species_out = _ranked(self._with_links(self._build_new_species_history()))
 
         # Stamp reference-link URLs (eBird/Wikipedia/All About Birds) onto every
         # card-facing list, so the cards render links without constructing URLs.
@@ -1331,8 +1344,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "new_species_window": overview.get("new_species_window"),
             "history_earliest": overview.get("history_earliest"),
             "notable_detections": notable_out,
-            "new_detections": _ranked(self._with_links(self._build_new_species_history())),
-            "new_detection": self._build_last_new_species(),
+            "new_detections": new_species_out,
+            "new_detection": new_species_out[0] if new_species_out else None,
             "lifetime_species_count": (
                 overview.get("lifetime_species") or self.lifetime_species_count
             ),
@@ -1346,8 +1359,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "peak_activity_hour": _peak_hour(self._diel_station),
             # Bat sensors (only created with bat support on; the keys are always
             # present so turning it on needs no other change).
-            "last_bird_detection": self._class_head(BIRD),
-            "last_bat_detection": self._class_head(BAT),
+            "last_bird_detection": self._class_head(BIRD, audio_enabled),
+            "last_bat_detection": self._class_head(BAT, audio_enabled),
             "bat_today_total": overview.get("bat_today_total", 0) if self._bat_support else 0,
             "bats_today": (
                 _ranked(self._with_links(self._build_bats_today(overview)))
@@ -1368,23 +1381,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         by_species = {d["species"]: d for d in detections if d.get("species")}
         current_recent = set(by_species)
 
-        # Alert min-confidence gate (independent of the feed filter): suppress a
-        # trigger when its detection is below the bar. Lets a user keep maybes in
-        # the feed (feed filter low/off) while only being pinged on confident
-        # hits. No-op at 0. Records with no numeric confidence are not alertable
-        # once the gate is on (can't confirm they clear the bar).
-        alert_min = self.config_entry.options.get(
-            CONF_ALERT_MIN_CONFIDENCE, DEFAULT_ALERT_MIN_CONFIDENCE
-        ) / 100.0
-
-        def _alertable(record: dict[str, Any]) -> bool:
-            if alert_min <= 0:
-                return True
-            c = record.get("confidence")
-            return isinstance(c, (int, float)) and c >= alert_min
-
         for sp in newly_seen:
-            if _alertable(by_species[sp]):
+            if self._is_alertable(by_species[sp]):
                 self._fire_event(
                     TRIGGER_NEW_SPECIES,
                     by_species[sp],
@@ -1403,7 +1401,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if prior is None:
                     continue
                 days_absent = (now - prior).days
-                if days_absent >= threshold_days and _alertable(by_species[sp]):
+                if days_absent >= threshold_days and self._is_alertable(by_species[sp]):
                     self._fire_event(
                         TRIGGER_UNUSUAL_VISITOR, by_species[sp], days_absent=days_absent
                     )
@@ -1416,7 +1414,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         watched = self._watched_species()
         if watched and self._prev_recent_species is not None:
             for sp in current_recent - self._prev_recent_species:
-                if sp.casefold() in watched and _alertable(by_species[sp]):
+                if sp.casefold() in watched and self._is_alertable(by_species[sp]):
                     self._fire_event(TRIGGER_WATCHED_SPECIES, by_species[sp])
 
         self._prev_recent_species = current_recent
@@ -1434,20 +1432,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         there's no unusual_visitor for them. `bat_events` is this poll's bat
         events; `prior_bat` is the newest bat event as it was before this poll.
         Identification confidence gates them like bird alerts."""
-        alert_min = self.config_entry.options.get(
-            CONF_ALERT_MIN_CONFIDENCE, DEFAULT_ALERT_MIN_CONFIDENCE
-        ) / 100.0
-
-        def _alertable(record: dict[str, Any]) -> bool:
-            if alert_min <= 0:
-                return True
-            c = record.get("confidence")
-            return isinstance(c, (int, float)) and c >= alert_min
-
         by_species = {d["species"]: d for d in bat_recent if d.get("species")}
         bat_species_seen = sum(1 for sp in self._seen_species if self._is_bat(sp))
         for sp in newly_seen_bats:
-            if _alertable(by_species[sp]):
+            if self._is_alertable(by_species[sp]):
                 self._fire_event(
                     TRIGGER_NEW_SPECIES, by_species[sp], lifetime_species_count=bat_species_seen
                 )
@@ -1456,7 +1444,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         watched = self._watched_species()
         if watched and self._prev_recent_bats is not None:
             for sp in current - self._prev_recent_bats:
-                if sp.casefold() in watched and _alertable(by_species[sp]):
+                if sp.casefold() in watched and self._is_alertable(by_species[sp]):
                     self._fire_event(TRIGGER_WATCHED_SPECIES, by_species[sp])
         self._prev_recent_bats = current
 
@@ -1475,7 +1463,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         quiet = first - prior_dt
         if quiet >= timedelta(minutes=BAT_ACTIVITY_QUIET_MINUTES):
             newest = max(new_bats, key=lambda ev: _parse_dt(ev["last_seen"]))
-            if _alertable(newest):
+            if self._is_alertable(newest):
                 self._fire_event(
                     TRIGGER_BAT_ACTIVITY,
                     newest,
@@ -1582,7 +1570,12 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
 
     def _is_alertable(self, record: dict[str, Any]) -> bool:
-        """Whether a detection clears the alert min-confidence gate."""
+        """Whether a detection clears the alert min-confidence gate.
+
+        Lets a user keep maybes in the feed (feed filter low or off) while only
+        being alerted on confident hits. Always true at 0. With the gate on, a
+        record with no numeric confidence isn't alertable (it can't be shown to
+        clear the bar)."""
         alert_min = self.config_entry.options.get(
             CONF_ALERT_MIN_CONFIDENCE, DEFAULT_ALERT_MIN_CONFIDENCE
         ) / 100.0
@@ -1609,12 +1602,16 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._last_by_class[cls] = stored
         return changed
 
-    def _class_head(self, cls: str) -> dict[str, Any] | None:
-        """Display copy of the newest bird or bat event (fresh image, links)."""
+    def _class_head(self, cls: str, audio_enabled: bool) -> dict[str, Any] | None:
+        """Display copy of the newest bird or bat event (fresh image, links).
+        audio_url is gated on the current audio_enabled option, as in
+        _buffer_view: the stored event keeps the URL it was saved with."""
         rec = self._last_by_class[cls]
         if rec is None:
             return None
         rec = dict(rec)
+        if not audio_enabled:
+            rec["audio_url"] = None
         img = self._image_urls.get(rec.get("sp_code")) or (
             self._bats.get(rec.get("species"), {}).get("image_url")
         )
@@ -1775,14 +1772,12 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._bats        = _d("bats")
 
         # Whether the history has been folded in is a persisted flag. Stores
-        # written before the flag existed don't have it: a saved log then
-        # means an existing install, which is left alone, and no log means a
-        # fresh install.
-        seeded = meta.get("history_seeded")
-        if isinstance(seeded, bool):
-            self._history_pending = not seeded
-        else:
-            self._history_pending = not self._seen_species
+        # written before the flag existed don't have it, so they are seeded
+        # once too: an install that predates the history seed would otherwise
+        # announce every species it hadn't heard since setup as new. Folding
+        # only adds names missing from the log, so recorded dates stay as they
+        # are.
+        self._history_pending = meta.get("history_seeded") is not True
 
         if migrated:
             await self._save_meta()
@@ -1993,15 +1988,13 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             })
         return result
 
-    def _build_last_new_species(self) -> dict[str, Any] | None:
-        history = self._build_new_species_history()
-        return history[0] if history else None
-
     def _build_watched(self) -> list[dict[str, Any]]:
         """Watch-list species this station has detected, most-recently-heard
         first — powers the "Birds of interest" list card. Watched species the
         station has never recorded aren't listed (nothing to render); they're
-        still covered by the watched_species device trigger when they arrive."""
+        still covered by the watched_species device trigger when they arrive.
+        Watched bats take their details from the bat map, and aren't listed
+        while bat support is off."""
         watched = self._watched_species()
         if not watched:
             return []
@@ -2009,6 +2002,21 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         result: list[dict[str, Any]] = []
         for species in self._seen_species:
             if species.casefold() not in watched:
+                continue
+            if (bat := self._bats.get(species)) is not None:
+                if not self._bat_support:
+                    continue
+                # Bats have no eBird code and no rarity (a bird measure).
+                result.append({
+                    "species": species,
+                    "scientific_name": bat.get("scientific_name") or "",
+                    "sp_code": "",
+                    "image_url": bat.get("image_url"),
+                    "last_seen": self._last_seen.get(species),
+                    "first_seen": self._seen_species.get(species) or None,
+                    "classification": BAT,
+                    **{k: bat.get(k) for k in _ATTR_KEYS},
+                })
                 continue
             sp_code = self._sp_codes.get(species, "")
             rank = self._baseline_ranks.get(species, self._baseline_species_count)
@@ -2021,6 +2029,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "first_seen": self._seen_species.get(species) or None,
                 "rarity_score": round(rank / denom, 4),
                 "yearly_rank": rank,
+                "classification": BIRD,
                 **self._image_attribution(sp_code),
             })
         result.sort(key=lambda x: x.get("last_seen") or "", reverse=True)
