@@ -28,6 +28,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import CONF_BAT_SUPPORT, CONF_STATION_ID, DEFAULT_BAT_SUPPORT, DOMAIN
 from .coordinator import BirdWeatherConfigEntry, BirdWeatherCoordinator
 from .entity import BirdWeatherEntity
+from .normalize import _parse_dt
 
 try:
     # UnitOfRatio replaced CONCENTRATION_PARTS_PER_MILLION (absent in 2026.2,
@@ -656,14 +657,9 @@ class BirdWeatherHistoryDepthSensor(_BirdWeatherSensor):
 
     @property
     def native_value(self) -> datetime | None:
-        earliest = self.coordinator.data.get("history_earliest")
-        if not earliest:
-            return None
-        try:
-            # BirdWeather returns a tz-aware ISO timestamp (e.g. with -05:00).
-            return datetime.fromisoformat(earliest)
-        except ValueError:
-            return None
+        # BirdWeather returns a tz-aware ISO timestamp (e.g. with -05:00); a
+        # naive one is read as UTC, since a TIMESTAMP sensor rejects it.
+        return _parse_dt(self.coordinator.data.get("history_earliest"))
 
 
 class BirdWeatherWatchedSpeciesSensor(_BirdWeatherSensor):

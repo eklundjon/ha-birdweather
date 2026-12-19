@@ -227,6 +227,17 @@ async def test_extended_silence_ignores_the_feed_confidence_filter(
     assert hass.states.get(entity_id).state == expected
 
 
+async def test_history_start_reads_a_naive_timestamp_as_utc(hass: HomeAssistant) -> None:
+    entry = await _setup_entry(
+        hass, overview={**_OVERVIEW, "history_earliest": "2024-01-01T08:30:00"}
+    )
+    assert entry.state is ConfigEntryState.LOADED
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{STATION_ID}_history_start"
+    )
+    assert hass.states.get(entity_id).state == "2024-01-01T08:30:00+00:00"
+
+
 def test_sensor_module_avoids_deprecated_ppm_constant(caplog: pytest.LogCaptureFixture) -> None:
     """Importing the sensor platform doesn't touch CONCENTRATION_PARTS_PER_MILLION
     where UnitOfRatio exists (Home Assistant logs a deprecation, and the constant
