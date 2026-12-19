@@ -207,6 +207,37 @@ async def test_entry_setup_creates_puc_hardware_entities(hass: HomeAssistant) ->
     assert hass.states.get(voc.entity_id).attributes["unit_of_measurement"] == "ppm"
 
 
+async def test_hardware_entities_appear_when_a_suite_first_reports(
+    hass: HomeAssistant,
+) -> None:
+    # The first sensor fetch reports nothing (a blip, or an entry that started
+    # on REST); a later poll reports the PUC suites.
+    entry = await _setup_entry(hass, sensors={})
+    registry = er.async_get(hass)
+
+    def _uids() -> list[str]:
+        return [
+            e.unique_id for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        ]
+
+    assert f"{STATION_ID}_temperature" not in _uids()
+
+    coordinator = entry.runtime_data
+    coordinator._client.get_sensors.return_value = _PUC_SENSORS
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    temp = registry.async_get_entity_id("sensor", DOMAIN, f"{STATION_ID}_temperature")
+    assert temp is not None
+    assert hass.states.get(temp).state == "21.5"
+
+    # Later polls don't add them again.
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    uids = _uids()
+    assert len(uids) == len(set(uids))
+    assert sum(uid.startswith(f"{STATION_ID}_") for uid in uids) == 15 + 11 + 1
+
+
 @pytest.mark.parametrize(
     ("detections", "expected"),
     [(_DETECTIONS, "off"), ({"detections": []}, "on")],

@@ -42,7 +42,7 @@ Each poll fetches the last 24 hours of detections plus BirdWeather's own totals 
 - `total_detections_24_h`, `top_species_24_h`, `species_diversity_24_h`, `activity_vs_typical`, `new_species_30_d` and `lifetime_species` come from BirdWeather's own counts and fill in on the first successful poll. `activity_vs_typical` stays `unknown` until there's a 30-day baseline.
 - `notable_species`, `rarest_species_7_d` and `top_species_baseline` are scored against the rarity baseline (BirdWeather's top species over the baseline window), which is fetched once a day. They're available from the first poll.
 - `peak_activity_hour` comes from the station's time-of-day activity over the last 7 days, fetched once a day.
-- The PUC hardware sensors are created on the first poll, and only for the groups of readings your station reports, so a station that isn't a PUC gets none. If a station starts reporting them later, they appear after a restart.
+- The PUC hardware sensors are created only for the groups of readings your station reports, so a station that isn't a PUC gets none. A group that's missing at first (the sensor fetch failed, or the station starts reporting it later) appears on the first poll that reports it, without a restart.
 
 ## Daily values reset at an odd time of day
 

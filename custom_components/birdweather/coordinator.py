@@ -1311,10 +1311,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Onboard PUC hardware sensors (best-effort). Null sub-suites on a
         # station without that hardware → the sensor platform creates no
-        # entities for them. A blip here leaves the readings stale rather than
-        # failing the poll. The values themselves are stamped onto data so the
-        # hardware entities (conditionally created from the first refresh) read
-        # them; suite presence is what gates entity creation.
+        # entities for them. A blip here doesn't fail the poll: the hardware
+        # entities read unknown until the next successful fetch. Suite presence
+        # gates entity creation, on the first poll that reports each suite.
         if should_poll:
             try:
                 sensors = await self._client.get_sensors(self.station_id)

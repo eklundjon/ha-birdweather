@@ -21,7 +21,7 @@ from homeassistant.const import (
     UnitOfSoundPressure,
     UnitOfTemperature,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -222,15 +222,30 @@ async def async_setup_entry(
         BirdWeatherPeakActivityHourSensor(coordinator, station_id),
     ]
 
-    # PUC hardware sensors: create only the sub-suites the station actually
-    # reports (a BirdNET-Pi reports none). Gated on the first refresh's data, so
-    # a station that only gains a PUC later picks the entities up on reload.
-    suites = coordinator.data.get("sensors") or {}
-    entities.extend(
-        BirdWeatherHardwareSensor(coordinator, station_id, desc)
-        for desc in HARDWARE_SENSORS
-        if suites.get(desc.suite)
-    )
+    # PUC hardware sensors: create only the sub-suites the station reports (a
+    # BirdNET-Pi reports none). A suite missing from the first refresh (a
+    # failed sensor fetch, or an entry that started on REST and moved to
+    # GraphQL) gets its entities on the first poll that reports it.
+    hardware_added: set[str] = set()
+
+    def _new_hardware_sensors() -> list[SensorEntity]:
+        suites = coordinator.data.get("sensors") or {}
+        new = [
+            desc
+            for desc in HARDWARE_SENSORS
+            if desc.key not in hardware_added and suites.get(desc.suite)
+        ]
+        hardware_added.update(desc.key for desc in new)
+        return [BirdWeatherHardwareSensor(coordinator, station_id, desc) for desc in new]
+
+    @callback
+    def _add_late_hardware_sensors() -> None:
+        if new := _new_hardware_sensors():
+            async_add_entities(new)
+
+    entities.extend(_new_hardware_sensors())
+    if len(hardware_added) < len(HARDWARE_SENSORS):
+        entry.async_on_unload(coordinator.async_add_listener(_add_late_hardware_sensors))
 
     bat_sensors = [
         BirdWeatherLastBirdDetectionSensor(coordinator, station_id),
