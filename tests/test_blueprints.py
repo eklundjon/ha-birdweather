@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.template import Template
 
 from custom_components.birdweather.const import BAT_TRIGGER_TYPES, TRIGGER_TYPES
 
@@ -35,10 +37,48 @@ def test_play_the_call_blueprint_only_offers_real_triggers() -> None:
     assert set(offered) <= set(TRIGGER_TYPES + BAT_TRIGGER_TYPES)
 
 
-def test_first_of_day_blueprint_queues_runs_and_has_a_plain_title() -> None:
-    """Several first_of_day events can fire in one poll, so runs are queued
-    instead of dropped, and the default title has no emoji."""
-    text = (BLUEPRINTS / "first_of_day_notification.yaml").read_text(encoding="utf-8")
+@pytest.mark.parametrize("path", sorted(BLUEPRINTS.glob("*.yaml")), ids=lambda p: p.name)
+def test_blueprint_queues_runs(path: Path) -> None:
+    """Several events can fire in one poll, so runs are queued instead of
+    dropped."""
+    text = path.read_text(encoding="utf-8")
     assert re.search(r"^mode: queued$", text, re.MULTILINE)
-    title = re.search(r"^      default: (.*)$", text, re.MULTILINE).group(1)
-    assert title == "First of the day!"
+
+
+@pytest.mark.parametrize("path", _NOTIFICATIONS, ids=lambda p: p.name)
+def test_notification_title_is_plain_text(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    title = re.search(
+        r"^    notification_title:\n(?:      .*\n)*?      default: (.*)$", text, re.MULTILINE
+    ).group(1)
+    assert title.isascii(), title
+
+
+def _data_template(path: Path) -> str:
+    """The notify action's `data: >` block, unindented."""
+    text = path.read_text(encoding="utf-8")
+    block = re.search(r"^    data: >\n((?:      .*\n?)+)", text, re.MULTILINE).group(1)
+    return "\n".join(line.removeprefix("      ") for line in block.splitlines())
+
+
+_CLIP = "https://media.example/sound.flac"
+_PHOTO = "https://media.example/bird.jpg"
+
+
+@pytest.mark.parametrize(
+    ("audio_url", "image_url", "expected"),
+    [
+        (_CLIP, _PHOTO, {
+            "image": _PHOTO, "attachment": {"url": _CLIP, "content-type": "audio/flac"},
+        }),
+        (_CLIP, None, {"attachment": {"url": _CLIP, "content-type": "audio/flac"}}),
+        (None, _PHOTO, {"image": _PHOTO, "attachment": {"url": _PHOTO}}),
+        (None, None, {}),
+    ],
+)
+async def test_unusual_visitor_data_never_sends_an_empty_image(
+    hass: HomeAssistant, audio_url, image_url, expected
+) -> None:
+    template = Template(_data_template(BLUEPRINTS / "unusual_visitor_notification.yaml"), hass)
+    data = template.async_render({"audio_url": audio_url, "image_url": image_url})
+    assert data == expected

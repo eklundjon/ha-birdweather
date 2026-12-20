@@ -41,6 +41,10 @@ blueprint:
         here, including this one).
       default: "First-ever detection of {{ species }} at {{ device_name }}: {{ kind }} species #{{ lifetime_species_count }} at this station!"
 
+# Several events can fire in one poll; queue the runs instead of dropping all
+# but the first.
+mode: queued
+
 triggers:
   - trigger: device
     domain: birdweather
