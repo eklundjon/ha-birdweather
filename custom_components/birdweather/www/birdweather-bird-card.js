@@ -13,6 +13,15 @@ function _esc(s) {
     .replace(/"/g, "&quot;");
 }
 
+// A value for a quoted CSS string, such as url('...') in a style attribute.
+// _esc alone isn't enough there: the browser decodes &quot; and &#39; back to
+// quotes before the CSS parser sees the attribute. Backslash-escape quotes and
+// backslashes for CSS, drop newlines (a CSS string can't hold one), then _esc
+// the result for the HTML attribute.
+function _cssStr(s) {
+  return String(s ?? "").replace(/[\\'"]/g, "\\$&").replace(/[\n\r\f]/g, "");
+}
+
 // Per-integration feature flags (see sync-cards.sh — the one substitution the
 // sync makes beyond brand tokens). The render code carries the full feature set
 // and null-guards on missing data; these flags just show/hide the matching
@@ -100,6 +109,10 @@ class BirdWeatherBirdCardEditor extends HTMLElement {
       if (this._positionField) this._positionField.hass = hass;
       if (this._actionField) this._actionField.hass = hass;
       if (this._pathField) this._pathField.hass = hass;
+      if (this._attrField) this._attrField.hass = hass;
+      if (this._confField) this._confField.hass = hass;
+      if (this._audioField) this._audioField.hass = hass;
+      if (this._detailsField) this._detailsField.hass = hass;
     }
   }
 
@@ -153,18 +166,13 @@ class BirdWeatherBirdCardEditor extends HTMLElement {
       if (this._hass) field.hass = this._hass;
       field.value = this._config?.entity ?? "";
       field.addEventListener("value-changed", (e) => this._fire({ entity: e.detail.value }));
-    } else if (customElements.get("ha-selector")) {
+    } else {
       field = document.createElement("ha-selector");
       field.label = "Entity";
       field.selector = { entity: { domain: ["sensor"], integration: "birdweather" } };
       if (this._hass) field.hass = this._hass;
       field.value = this._config?.entity ?? "";
       field.addEventListener("value-changed", (e) => this._fire({ entity: e.detail.value }));
-    } else {
-      field = document.createElement("ha-textfield");
-      field.label = "Entity ID";
-      field.value = this._config?.entity ?? "";
-      field.addEventListener("change", (e) => this._fire({ entity: e.target.value }));
     }
     field.style.cssText = "display:block;padding:0 16px 16px";
     this._picker = field;
@@ -172,9 +180,9 @@ class BirdWeatherBirdCardEditor extends HTMLElement {
 
     // Position (1-based: 1 = top-ranked). For a column of single-bird
     // cards each showing a different rank from the same sensor.
-    // Built with ha-selector (not ha-textfield) — ha-textfield isn't
-    // reliably registered in the card-editor context across browsers
-    // and renders invisibly, whereas ha-selector is always available.
+    // Every field below is an ha-selector, which Home Assistant has had
+    // since 2022.4. ha-textfield isn't reliably registered in the
+    // card-editor context and renders invisibly.
     const pos = document.createElement("ha-selector");
     pos.label = "Position (1 = top-ranked)";
     pos.selector = { number: { min: 1, step: 1, mode: "box" } };
@@ -191,109 +199,107 @@ class BirdWeatherBirdCardEditor extends HTMLElement {
     // Tap action — our own picker (not HA's ui_action selector) so we can
     // offer "Show species list", a custom action HA's selector can't list.
     // navigate/url still set the standard path keys via _fireAction.
-    if (customElements.get("ha-selector")) {
-      const ta = this._config?.tap_action ?? { action: "more-info" };
-      this._actionValue = ta.action ?? "more-info";
-      this._pathValue = ta.navigation_path ?? ta.url_path ?? "";
+    const ta = this._config?.tap_action ?? { action: "more-info" };
+    this._actionValue = ta.action ?? "more-info";
+    this._pathValue = ta.navigation_path ?? ta.url_path ?? "";
 
-      const action = document.createElement("ha-selector");
-      action.label = "Tap action";
-      action.selector = {
-        select: {
-          mode: "dropdown",
-          options: [
-            { value: "more-info", label: "More info" },
-            { value: "show-list", label: "Show species list" },
-            { value: "navigate", label: "Navigate" },
-            { value: "url", label: "Open URL" },
-            { value: "none", label: "None" },
-          ],
-        },
-      };
-      if (this._hass) action.hass = this._hass;
-      action.value = this._actionValue;
-      action.addEventListener("value-changed", (e) => {
-        this._actionValue = e.detail.value;
-        this._syncPathField();
-        this._fireAction();
-      });
-      action.style.cssText = "display:block;padding:0 16px 16px";
-      this._actionField = action;
-      this.appendChild(action);
-
-      const path = document.createElement("ha-selector");
-      path.selector = { text: {} };
-      if (this._hass) path.hass = this._hass;
-      path.value = this._pathValue;
-      path.style.cssText = "display:block;padding:0 16px 16px";
-      path.addEventListener("value-changed", (e) => {
-        this._pathValue = e.detail.value ?? "";
-        this._fireAction();
-      });
-      this._pathField = path;
-      this.appendChild(path);
+    const action = document.createElement("ha-selector");
+    action.label = "Tap action";
+    action.selector = {
+      select: {
+        mode: "dropdown",
+        options: [
+          { value: "more-info", label: "More info" },
+          { value: "show-list", label: "Show species list" },
+          { value: "navigate", label: "Navigate" },
+          { value: "url", label: "Open URL" },
+          { value: "none", label: "None" },
+        ],
+      },
+    };
+    if (this._hass) action.hass = this._hass;
+    action.value = this._actionValue;
+    action.addEventListener("value-changed", (e) => {
+      this._actionValue = e.detail.value;
       this._syncPathField();
+      this._fireAction();
+    });
+    action.style.cssText = "display:block;padding:0 16px 16px";
+    this._actionField = action;
+    this.appendChild(action);
 
-      // Photo credit toggle (default on). The station photos are CC-licensed,
-      // so the credit is normally required — hiding it may breach the licence.
-      if (FEATURES.attribution) {
-        const attr = document.createElement("ha-selector");
-        attr.label = "Show photo credit";
-        attr.selector = { boolean: {} };
-        if (this._hass) attr.hass = this._hass;
-        attr.value = this._config?.show_attribution !== false;
-        attr.style.cssText = "display:block;padding:0 16px 16px";
-        attr.addEventListener("value-changed", (e) =>
-          this._fire({ show_attribution: e.detail.value })
-        );
-        this._attrField = attr;
-        this.appendChild(attr);
-      }
+    const path = document.createElement("ha-selector");
+    path.selector = { text: {} };
+    if (this._hass) path.hass = this._hass;
+    path.value = this._pathValue;
+    path.style.cssText = "display:block;padding:0 16px 16px";
+    path.addEventListener("value-changed", (e) => {
+      this._pathValue = e.detail.value ?? "";
+      this._fireAction();
+    });
+    this._pathField = path;
+    this.appendChild(path);
+    this._syncPathField();
 
-      // Confidence band toggle (default on). Shows a low/medium/high label
-      // under the timestamp for detections that carry a confidence.
-      if (FEATURES.confidence) {
-        const conf = document.createElement("ha-selector");
-        conf.label = "Show confidence";
-        conf.selector = { boolean: {} };
-        if (this._hass) conf.hass = this._hass;
-        conf.value = this._config?.show_confidence !== false;
-        conf.style.cssText = "display:block;padding:0 16px 16px";
-        conf.addEventListener("value-changed", (e) =>
-          this._fire({ show_confidence: e.detail.value })
-        );
-        this._confField = conf;
-        this.appendChild(conf);
-      }
-
-      // "Play the call" toggle (default on). Adds a play button over the photo
-      // that plays the detection's soundscape recording in the browser.
-      const audio = document.createElement("ha-selector");
-      audio.label = "Show play-call button";
-      audio.selector = { boolean: {} };
-      if (this._hass) audio.hass = this._hass;
-      audio.value = this._config?.show_audio !== false;
-      audio.style.cssText = "display:block;padding:0 16px 16px";
-      audio.addEventListener("value-changed", (e) =>
-        this._fire({ show_audio: e.detail.value })
+    // Photo credit toggle (default on). The station photos are CC-licensed,
+    // so the credit is normally required — hiding it may breach the licence.
+    if (FEATURES.attribution) {
+      const attr = document.createElement("ha-selector");
+      attr.label = "Show photo credit";
+      attr.selector = { boolean: {} };
+      if (this._hass) attr.hass = this._hass;
+      attr.value = this._config?.show_attribution !== false;
+      attr.style.cssText = "display:block;padding:0 16px 16px";
+      attr.addEventListener("value-changed", (e) =>
+        this._fire({ show_attribution: e.detail.value })
       );
-      this._audioField = audio;
-      this.appendChild(audio);
-
-      // "Details" button toggle (default on). Adds an ⓘ button over the photo
-      // that opens this bird's full detail view in a popup.
-      const details = document.createElement("ha-selector");
-      details.label = "Show details button";
-      details.selector = { boolean: {} };
-      if (this._hass) details.hass = this._hass;
-      details.value = this._config?.show_details !== false;
-      details.style.cssText = "display:block;padding:0 16px 16px";
-      details.addEventListener("value-changed", (e) =>
-        this._fire({ show_details: e.detail.value })
-      );
-      this._detailsField = details;
-      this.appendChild(details);
+      this._attrField = attr;
+      this.appendChild(attr);
     }
+
+    // Confidence band toggle (default on). Shows a low/medium/high label
+    // under the timestamp for detections that carry a confidence.
+    if (FEATURES.confidence) {
+      const conf = document.createElement("ha-selector");
+      conf.label = "Show confidence";
+      conf.selector = { boolean: {} };
+      if (this._hass) conf.hass = this._hass;
+      conf.value = this._config?.show_confidence !== false;
+      conf.style.cssText = "display:block;padding:0 16px 16px";
+      conf.addEventListener("value-changed", (e) =>
+        this._fire({ show_confidence: e.detail.value })
+      );
+      this._confField = conf;
+      this.appendChild(conf);
+    }
+
+    // "Play the call" toggle (default on). Adds a play button over the photo
+    // that plays the detection's soundscape recording in the browser.
+    const audio = document.createElement("ha-selector");
+    audio.label = "Show play-call button";
+    audio.selector = { boolean: {} };
+    if (this._hass) audio.hass = this._hass;
+    audio.value = this._config?.show_audio !== false;
+    audio.style.cssText = "display:block;padding:0 16px 16px";
+    audio.addEventListener("value-changed", (e) =>
+      this._fire({ show_audio: e.detail.value })
+    );
+    this._audioField = audio;
+    this.appendChild(audio);
+
+    // "Details" button toggle (default on). Adds an ⓘ button over the photo
+    // that opens this bird's full detail view in a popup.
+    const details = document.createElement("ha-selector");
+    details.label = "Show details button";
+    details.selector = { boolean: {} };
+    if (this._hass) details.hass = this._hass;
+    details.value = this._config?.show_details !== false;
+    details.style.cssText = "display:block;padding:0 16px 16px";
+    details.addEventListener("value-changed", (e) =>
+      this._fire({ show_details: e.detail.value })
+    );
+    this._detailsField = details;
+    this.appendChild(details);
   }
 }
 
@@ -364,6 +370,10 @@ class BirdWeatherBirdCard extends HTMLElement {
     // (HA's universal default for entity-bound cards); { action: "none" }
     // restores the card's previous inert behaviour.
     this._config = { tap_action: { action: "more-info" }, ...config, position };
+    // A config change (e.g. in the card editor's live preview) arrives
+    // without a new hass, and `set hass` skips rendering until the entity
+    // updates, so render here.
+    if (this._hass) this._render();
   }
 
   // 0-based array index into detections[], derived from the 1-based
@@ -438,7 +448,7 @@ class BirdWeatherBirdCard extends HTMLElement {
     audio.play().catch(reset);
   }
   _updateTime() {
-    if (!this._lastSeenIso || !this.shadowRoot) return;
+    if (!this._lastSeenIso) return;
     const el = this.shadowRoot.querySelector(".time");
     if (el) el.textContent = this._relativeTime(this._lastSeenIso);
   }
@@ -480,9 +490,6 @@ class BirdWeatherBirdCard extends HTMLElement {
   }
 
   _handleTapAction() {
-    // Defensive: HA usually calls setConfig before any interaction, but
-    // a tap that fires before setConfig completes would otherwise throw.
-    if (!this._config) return;
     const cfg = this._config.tap_action ?? { action: "more-info" };
     const action = cfg.action ?? "more-info";
     if (action === "none") return;
@@ -556,11 +563,7 @@ class BirdWeatherBirdCard extends HTMLElement {
     ].join(";");
 
     const listCard = document.createElement("birdweather-bird-list-card");
-    try {
-      listCard.setConfig(cardConfig);
-    } catch (_) {
-      return;
-    }
+    listCard.setConfig(cardConfig);
     // Give the card a concrete box; its internal list scrolls past this.
     listCard.style.cssText = sizeCss;
     if (this._hass) listCard.hass = this._hass;
@@ -940,7 +943,7 @@ class BirdWeatherBirdCard extends HTMLElement {
           ` : `
             <div class="img-wrap">
               ${bird.image_url
-                ? `<div class="img-blur" style="background-image:url('${_esc(bird.image_url)}')"></div>
+                ? `<div class="img-blur" style="background-image:url('${_esc(_cssStr(bird.image_url))}')"></div>
                    <img src="${_esc(bird.image_url)}" alt="${_esc(bird.species)}">`
                 : `<div class="img-placeholder">🐦</div>`}
               ${bird.image_url && this._config.show_attribution !== false
