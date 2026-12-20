@@ -1,8 +1,8 @@
 """Thin async client for the BirdWeather public GraphQL API.
 
 BirdWeather exposes a single GraphQL endpoint that serves *public* station
-data anonymously — no token needed. Private stations use the station-token REST
-API instead; see rest_client.py. This module covers the three things the integration consumes:
+data anonymously — no token needed. A station it doesn't return can be read
+through the station-token REST API instead; see rest_client.py. This module covers the three things the integration consumes:
 
   * station discovery (bounding-box + free-text search) for onboarding,
   * recent detections for a station, and
@@ -493,7 +493,7 @@ class BirdWeatherClient(BirdWeatherSource):
         sw: dict[str, float] | None = None,
         first: int = 25,
     ) -> list[dict[str, Any]]:
-        """Return public stations matching a free-text query and/or bounding box."""
+        """Return stations matching a free-text query and/or bounding box."""
         data = await self._query(
             _STATIONS_QUERY,
             {"query": query, "first": first, "ne": ne, "sw": sw},
@@ -501,7 +501,7 @@ class BirdWeatherClient(BirdWeatherSource):
         return [_clean_station(n) for n in data["stations"]["nodes"]]
 
     async def get_station(self, station_id: str) -> dict[str, Any] | None:
-        """Look up a single public station by ID (validation + canonical name)."""
+        """Look up a single station by ID (validation + canonical name)."""
         data = await self._query(_STATION_QUERY, {"id": station_id})
         node = data.get("station")
         return _clean_station(node) if node else None
@@ -517,7 +517,7 @@ class BirdWeatherClient(BirdWeatherSource):
     async def nearby_stations(
         self, lat: float, lon: float, radius_km: float = 25.0, first: int = 25
     ) -> list[dict[str, Any]]:
-        """Public stations within ~radius_km of a point, nearest first.
+        """Stations within ~radius_km of a point, nearest first.
 
         Builds a bounding box from the radius (1 deg lat ~= 111 km; lon scaled
         by cos(lat)), queries it, then sorts the results by great-circle

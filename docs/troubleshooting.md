@@ -4,13 +4,10 @@
 
 During setup the integration looks the station up in BirdWeather's API. The error tells you which way it failed:
 
-- ***No public station was found with that ID.*** BirdWeather answered but didn't recognize the station. Either the ID is wrong, or the station isn't public. For a private station, enter its station token (see [private-stations.md](private-stations.md)).
+- ***No station was found with that ID.*** BirdWeather answered but didn't recognize the station. Most likely the ID is wrong. BirdWeather can also mark a station private, which hides it from the public API; a station token may work for one (see [station-token.md](station-token.md)), though we haven't been able to try it.
 - ***Could not reach the BirdWeather API. Please try again.*** The request got no answer at all. That's a network problem on the Home Assistant machine, not a problem with the station ID.
 
-For the first error, check two things:
-
-1. **The station ID.** Open your station on [app.birdweather.com](https://app.birdweather.com). The ID is the number at the end of the URL (`.../stations/<id>`). You can also pick a nearby station from the list in the setup dialog, or type a name to search for it, instead of pasting an ID.
-2. **Whether the station is public.** Without a station token the integration reads BirdWeather's public API, so the station has to be public. A private station needs its token.
+For the first error, check the station ID. Open your station on [app.birdweather.com](https://app.birdweather.com). The ID is the number at the end of the URL (`.../stations/<id>`). You can also pick a nearby station from the list in the setup dialog, or type a name to search for it, instead of pasting an ID.
 
 ## Setup or re-authentication rejects the station token
 
@@ -21,13 +18,13 @@ With a station token, setup, **Reconfigure** and re-authentication check the tok
 - ***That station token belongs to a different station than the ID.*** The ID and the token are for two different stations.
 - ***Could not reach the BirdWeather API.*** A network problem, as above.
 
-If a token that worked is later refused (HTTP 401 or 403), Home Assistant asks you to re-authenticate the entry, and its entities are unavailable until you do. An HTTP 404 is treated as a temporary request failure, and the next poll tries again. See [private-stations.md](private-stations.md).
+If a token that worked is later refused (HTTP 401 or 403), Home Assistant asks you to re-authenticate the entry, and its entities are unavailable until you do. An HTTP 404 is treated as a temporary request failure, and the next poll tries again. See [station-token.md](station-token.md).
 
 Removing a saved token is refused while the public API can't see the station (*This station isn't visible on the public API, so its station token can't be removed. The entry would stop working.*). If that check can't reach BirdWeather, reconfigure shows *Could not reach the BirdWeather API. Please try again.* and the token stays.
 
 ## Some sensors are `unknown` when the station is read over REST
 
-When the public API can't see the station, the integration reads BirdWeather's REST API with the saved token. That API doesn't report the PUC hardware readings, the time-of-day activity, the station's first detection and per-day history, or a station time zone. So there are no hardware sensors, **Peak activity hour** and the hourly charts are empty, **Detection history start** and the long-term statistics backfill aren't available, and "today" follows Home Assistant's time zone. Species codes, photo credits and reference links are filled from the public species list when that lookup succeeds. A station the public API can see keeps the PUC sensors, the hourly chart and the station time zone, including when a token is stored for later. See [private-stations.md](private-stations.md#whats-the-same-and-whats-different).
+When the public API can't see the station, the integration reads BirdWeather's REST API with the saved token. That API doesn't report the PUC hardware readings, the time-of-day activity, the station's first detection and per-day history, or a station time zone. So there are no hardware sensors, **Peak activity hour** and the hourly charts are empty, **Detection history start** and the long-term statistics backfill aren't available, and "today" follows Home Assistant's time zone. Species codes, photo credits and reference links are filled from the public species list when that lookup succeeds. A station the public API can see keeps the PUC sensors, the hourly chart and the station time zone, including when a token is stored for later. See [station-token.md](station-token.md#whats-the-same-and-whats-different).
 
 ## A new station has no detections yet
 

@@ -503,9 +503,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         None (not visible) switches this entry to the token's REST client.
 
         A failed check leaves the choice open. Polls use the token meanwhile,
-        so a private station still polls when the public API can't be reached,
+        so a station GraphQL doesn't return still polls when it can't be reached,
         and each poll asks again (_async_recheck_client) until GraphQL answers.
-        Staying on GraphQL instead would fail every poll of a private station.
+        Staying on GraphQL instead would fail every poll of such a station.
         """
         token = self.config_entry.data.get(CONF_STATION_TOKEN)
         if not token:

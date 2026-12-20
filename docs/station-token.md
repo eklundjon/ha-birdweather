@@ -1,16 +1,18 @@
-# Private stations and station tokens
+# Station tokens
 
-By default the integration reads BirdWeather's public API, which only serves public stations. A **station token** can be stored for any station. On setup and on every reload, if a token is stored, the integration asks the public API whether it can see the station. A station it can see keeps using the public API, including live detections and the PUC sensors. A station it can't see is read through BirdWeather's authenticated REST API with the saved token. If the public API can't be reached at all, the entry reads through the token for now and asks again on each poll, switching to the public API once it sees the station. An entry without a token behaves exactly as before.
+The integration reads BirdWeather's public API. BirdWeather also has a *private station* state: its app shows a **Private Station** badge when a station's data is refused. We haven't found a setting that turns it on (the station configuration has none, its `locationPrivacy` setting covers only how precisely the location is shown, and our own stations can't be made private), so it appears to be set on BirdWeather's side, and we haven't seen a private station yet. A **station token** is an optional fallback for a station the public API doesn't return, private or otherwise, and it can be stored for any station. On setup and on every reload, if a token is stored, the integration asks the public API whether it can see the station. A station it can see keeps using the public API, including live detections and the PUC sensors. A station it can't see is read through BirdWeather's authenticated REST API with the saved token. If the public API can't be reached at all, the entry reads through the token for now and asks again on each poll, switching to the public API once it sees the station. An entry without a token behaves exactly as before.
+
+For a station the public API returns, which is every station we've seen, a stored token is never used.
 
 ## What you need
 
 - The station's **authentication token**. It's the secret a station uses to report to BirdWeather (BirdNET-Pi calls it the *BirdWeather ID*). Treat it like a password.
 - The station's numeric **station ID**, only if the station hasn't recorded a detection yet. Otherwise the integration reads the ID off the station's newest detection, since a token doesn't say which station it belongs to. The ID is the number at the end of the station's URL on [app.birdweather.com](https://app.birdweather.com) (`.../stations/<id>`).
 
-## Adding a private station
+## Adding a station with a token
 
 1. Go to **Settings → Devices & Services → Add Integration → BirdWeather**.
-2. Leave the station list alone and fill in **Station token (optional)**. If the station has no detections yet, paste its station ID as well.
+2. Fill in **Station token (optional)**. You can leave the station list alone. If the station has no detections yet, paste its station ID as well.
 3. Choose whether to turn on **Bat support**. It's pre-ticked when the station has recorded bats in the last 30 days.
 
 The integration checks the token against BirdWeather first, and the dialog shows one of these errors if it can't continue:
@@ -23,7 +25,7 @@ The integration checks the token against BirdWeather first, and the dialog shows
 | *This station has no detections yet, so its ID can't be read from the token. Enter the station ID as well.* | Paste the station ID into the **Station** field. |
 | *That station token belongs to a different station than the ID.* | The station ID you chose or pasted doesn't match the token's station. |
 
-A private station can't be looked up by name, so it's titled `Station <id>` (a public station keeps its own name). You can rename the device in Home Assistant.
+A station the public API returns keeps its own name. One it doesn't return can't be looked up, so it's titled `Station <id>`. You can rename the device in Home Assistant.
 
 A station that's already configured can't be added a second time. To give an existing entry a token, use **Reconfigure** (below).
 
@@ -31,7 +33,7 @@ A station that's already configured can't be added a second time. To give an exi
 
 Open the integration's **⋮ → Reconfigure**:
 
-- **New station token.** Enter a token to add one, or to replace the saved one. It's checked, and it has to belong to this station. The saved token is never shown again, so leave the field empty to keep it. A token is stored even when the station is public, and used if a later reload finds the station invisible to the public API.
+- **New station token.** Enter a token to add one, or to replace the saved one. It's checked, and it has to belong to this station. The saved token is never shown again, so leave the field empty to keep it. A token is stored even when the public API can see the station, and used only if a later reload finds the station missing from it.
 - **Remove the saved station token.** Only shown when a token is saved. The integration checks the public API first. While that API can see the station, the token is removed and the entry keeps using it. While the public API can't see the station, removal is refused (*This station isn't visible on the public API, so its station token can't be removed. The entry would stop working.*) and the saved token stays. If that check can't reach BirdWeather, the dialog shows *Could not reach the BirdWeather API. Please try again.* and the token stays. Ignored if you also enter a new token.
 
 Changing the token reloads the entry. The station, its entities and its saved history stay as they are. The next setup chooses the public API or REST from whether the public API can see the station.
