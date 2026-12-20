@@ -186,6 +186,67 @@ async def test_user_flow_no_selection(hass: HomeAssistant) -> None:
     assert result["errors"] == {"base": "no_selection"}
 
 
+def _station_options(result) -> list[dict]:
+    selector = next(
+        v for k, v in result["data_schema"].schema.items() if str(k) == CONF_STATION_ID
+    )
+    return list(selector.config["options"])
+
+
+async def test_user_form_lists_nearby_stations(hass: HomeAssistant) -> None:
+    nearby = [
+        {"id": 1, "name": "Backyard", "state": "Texas", "distance_km": 3.4},
+        {"id": 22, "name": None, "country": "Mexico", "distance_km": 18.0},
+        {"id": 333, "name": "Ridge"},
+    ]
+    client = _fake_client(nearby=nearby)
+    with patch(_CLIENT, return_value=client):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+    client.nearby_stations.assert_awaited_once_with(
+        hass.config.latitude, hass.config.longitude, radius_km=25, first=25
+    )
+    assert _station_options(result) == [
+        {"value": "1", "label": "Backyard · Texas · 3 km"},
+        {"value": "22", "label": "Station 22 · Mexico · 18 km"},
+        {"value": "333", "label": "Ridge"},
+    ]
+    assert result["description_placeholders"] == {"count": "3"}
+
+
+async def test_user_search_re_renders_with_matching_stations(hass: HomeAssistant) -> None:
+    client = _fake_client(search=[{"id": 7, "name": "Sandy Ranch", "state": "Texas"}])
+    with patch(_CLIENT, return_value=client):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"search": " sandy "}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {}
+    client.search_stations.assert_awaited_once_with(query="sandy", first=25)
+    assert _station_options(result) == [{"value": "7", "label": "Sandy Ranch · Texas"}]
+    # The search term stays in its field for the next attempt.
+    search_key = next(k for k in result["data_schema"].schema if str(k) == "search")
+    assert search_key.default() == "sandy"
+
+
+async def test_station_list_failure_shows_cannot_connect(hass: HomeAssistant) -> None:
+    client = _fake_client()
+    client.nearby_stations.side_effect = BirdWeatherError("boom")
+    with patch(_CLIENT, return_value=client):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+    # A station ID can still be pasted.
+    assert _station_options(result) == []
+
+
 async def test_user_flow_already_configured(hass: HomeAssistant) -> None:
     MockConfigEntry(
         domain=DOMAIN, unique_id=STATION_ID, data={CONF_STATION_ID: STATION_ID}
