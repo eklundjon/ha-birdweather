@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.core import HomeAssistant
@@ -25,7 +27,18 @@ TO_REDACT = {
 }
 
 
-def _redact_station_id(value: Any, pattern: re.Pattern[str]) -> Any:
+def _map_strings(value: Any, fn: Callable[[str], str]) -> Any:
+    """Apply `fn` to every string inside nested dicts and lists."""
+    if isinstance(value, str):
+        return fn(value)
+    if isinstance(value, dict):
+        return {k: _map_strings(v, fn) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_map_strings(v, fn) for v in value]
+    return value
+
+
+def _station_id_redactor(station_id: str) -> Callable[[str], str]:
     """Replace the station id embedded in URLs inside coordinator data.
 
     Soundscape audio URLs carry it twice
@@ -33,13 +46,25 @@ def _redact_station_id(value: Any, pattern: re.Pattern[str]) -> Any:
     URLs are scrubbed: the id is a short number, so in other strings it would
     hit dates and counts (a station 2026 against "2026-12-20").
     """
-    if isinstance(value, str):
-        return pattern.sub(REDACTED, value) if "://" in value else value
-    if isinstance(value, dict):
-        return {k: _redact_station_id(v, pattern) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_redact_station_id(v, pattern) for v in value]
-    return value
+    pattern = re.compile(rf"(?<!\d){re.escape(station_id)}(?!\d)")
+    return lambda text: pattern.sub(REDACTED, text) if "://" in text else text
+
+
+def _token_redactor(token: str) -> Callable[[str], str]:
+    """Replace the station token anywhere in coordinator data.
+
+    No reply carries it today, but a future one might (a tokenized private
+    media URL, say). Unlike the id it is long enough to match only itself, so
+    every string is scrubbed, raw and URL-encoded.
+    """
+    secrets = {token, quote(token, safe="")}
+
+    def redact(text: str) -> str:
+        for secret in secrets:
+            text = text.replace(secret, REDACTED)
+        return text
+
+    return redact
 
 
 async def async_get_config_entry_diagnostics(
@@ -50,14 +75,13 @@ async def async_get_config_entry_diagnostics(
     if coordinator is None:
         return {"entry": entry_data, "coordinator": None, "data": None}
     fetched = coordinator.baseline_fetched_date
-    station_id = str(entry.data.get(CONF_STATION_ID) or "")
-    data = (
-        _redact_station_id(
-            coordinator.data, re.compile(rf"(?<!\d){re.escape(station_id)}(?!\d)")
-        )
-        if station_id
-        else coordinator.data
-    )
+    # Token first: the id pass could split a token that contains the id's
+    # digits, leaving the rest of it behind.
+    data = coordinator.data
+    if token := str(entry.data.get(CONF_STATION_TOKEN) or ""):
+        data = _map_strings(data, _token_redactor(token))
+    if station_id := str(entry.data.get(CONF_STATION_ID) or ""):
+        data = _map_strings(data, _station_id_redactor(station_id))
 
     return {
         "entry": entry_data,

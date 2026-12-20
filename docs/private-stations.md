@@ -17,7 +17,8 @@ The integration checks the token against BirdWeather first, and the dialog shows
 
 | Error | Meaning |
 |---|---|
-| *BirdWeather didn't accept that station token.* | BirdWeather answered, but the token isn't valid. Check for a stray character, or a token that was regenerated. |
+| *BirdWeather didn't accept that station token.* | BirdWeather answered, but the token isn't valid. Check for a stray character, or a token that was regenerated. The dialog also shows this, without asking BirdWeather, for a token that can't be one: blank, `.`, `..`, or containing spaces. |
+| *A station ID is a number, such as 12345. Enter the number only, not a link.* | The **Station** field holds something other than digits, e.g. a pasted station URL. |
 | *Could not reach the BirdWeather API. Please try again.* | No answer from BirdWeather. This is a network problem, not a bad token. |
 | *This station has no detections yet, so its ID can't be read from the token. Enter the station ID as well.* | Paste the station ID into the **Station** field. |
 | *That station token belongs to a different station than the ID.* | The station ID you chose or pasted doesn't match the token's station. |
@@ -61,6 +62,6 @@ See [api.md](api.md) for the exact requests, and [troubleshooting.md](troublesho
 ## How the token is handled
 
 - It's stored in the config entry's data, in Home Assistant's own `.storage/core.config_entries`, like any other integration's credentials. It isn't an option and isn't written to any other file.
-- It's redacted from the diagnostics download.
+- It's redacted from the diagnostics download, from the entry data and from any fetched data that might carry it.
 - It's sent in the path of requests to `app.birdweather.com`, the way the REST API requires, over HTTPS.
 - It never appears in a log line, an error message or an exception: the client builds its own error text and drops the request URL.

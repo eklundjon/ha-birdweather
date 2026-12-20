@@ -544,6 +544,57 @@ async def test_url_encoded_token_is_scrubbed_too() -> None:
     assert encoded not in str(exc.value)
 
 
+async def test_token_as_the_request_url_writes_it_is_scrubbed() -> None:
+    # aiohttp decodes `=` in the path, so the URL in a connection timeout's
+    # text matches neither the raw token nor the quoted one.
+    token = "abc/def="
+
+    class _Boom:
+        def get(self, url, params=None, headers=None):
+            raise aiohttp.ConnectionTimeoutError(f"Connection timeout to host {URL(url)}")
+
+    client = BirdWeatherRestClient(_Boom(), token)  # type: ignore[arg-type]
+    with pytest.raises(BirdWeatherError) as exc:
+        await client.get_stats(period="day")
+    text = str(exc.value)
+    assert "abc%2Fdef=" not in text
+    assert "/stations/***/stats" in text
+    assert exc.value.__cause__ is None
+
+
+@pytest.mark.parametrize("station_id", ["../12345", "12345/x", "", "true"])
+async def test_non_numeric_station_id_in_a_reply_is_refused(station_id) -> None:
+    client, _ = _client(lambda p, q: {"detections": [{"stationId": station_id}]})
+    with pytest.raises(BirdWeatherError, match="unexpected station ID"):
+        await client.get_station_id()
+
+
+@pytest.mark.parametrize(
+    ("token", "valid"),
+    [
+        ("Ab3dEf6hIj9kLm2nOp5qRs8t", True),
+        ("abc/def=", True),
+        ("", False),
+        (".", False),
+        ("..", False),
+        ("two words", False),
+        ("tab\there", False),
+        ("nul\x00", False),
+    ],
+)
+def test_is_valid_token(token, valid) -> None:
+    assert rest_client_module.is_valid_token(token) is valid
+
+
+@pytest.mark.parametrize(
+    ("station_id", "valid"),
+    [("12345", True), ("0", True), ("", False), ("12 345", False), ("../1", False),
+     ("https://app.birdweather.com/stations/12345", False), ("\u0663", False)],
+)
+def test_is_valid_station_id(station_id, valid) -> None:
+    assert rest_client_module.is_valid_station_id(station_id) is valid
+
+
 async def test_timeout_is_a_birdweather_error() -> None:
     def handler(path, params):
         raise TimeoutError

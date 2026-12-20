@@ -230,11 +230,11 @@ The token is the station's authentication token, sent as the path segment that A
 | `get_daily_history` | none | Returns `[]`, so there is nothing to import. |
 | `get_station_timezone` | none | Returns null, so day boundaries use Home Assistant's time zone. |
 
-Setup, **Reconfigure** and re-authentication also call `stats` and `detections?limit=1`: the first checks the token, the second reads the station's ID from its newest detection (a token alone doesn't name its station).
+Setup, **Reconfigure** and re-authentication also call `stats` and `detections?limit=1`: the first checks the token, the second reads the station's ID from its newest detection (a token alone doesn't name its station). Before either call, the flow rejects a token that can't stand as one path segment (blank, `.`, `..`, or containing whitespace; `..` would otherwise reach `/api/v1/stats`) and a station ID that isn't all digits, since the ID ends up in `.storage` file names. A non-numeric `stationId` in the reply is refused the same way.
 
 REST detection and species rows omit the eBird and alpha codes, photo credit and reference links. Before detections are mapped with `raw_detection_from_node`, and before the overview's top lists are built, the REST client asks the public `allSpecies(ids:)` query for ids it hasn't cached yet and merges those fields in. A failed lookup is logged at debug level and skipped. The missed ids are not cached, so the next poll tries them again. The two REST behavior keys (`behavior_key`, `behavior_confidence`) are renamed to the GraphQL names before that same mapper runs.
 
-**Keeping the token out of logs.** The token is in every REST URL, so the client never repeats a URL: an HTTP failure becomes `transport error: HTTP <status>`, any other transport error has the token (raw and URL-encoded) replaced with `***`, and errors are raised without their chained cause. The diagnostics download redacts it too.
+**Keeping the token out of logs.** The token is in every REST URL, so the client never repeats a URL: an HTTP failure becomes `transport error: HTTP <status>`, any other transport error has the token replaced with `***` (raw, URL-encoded, and the whole `/stations/<token>` path segment, since aiohttp re-encodes the URL and the token may not appear in either form), and errors are raised without their chained cause. The diagnostics download redacts it too.
 
 ## Polling cadence
 

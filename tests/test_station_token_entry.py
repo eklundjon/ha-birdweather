@@ -372,6 +372,41 @@ async def test_diagnostics_redacts_the_station_token(hass: HomeAssistant) -> Non
     assert TOKEN not in json.dumps(diag, default=str)
 
 
+async def test_diagnostics_scrubs_the_token_from_coordinator_data(
+    hass: HomeAssistant,
+) -> None:
+    # A token that contains the station id: the id pass mustn't split it first.
+    token = f"tok{STATION_ID}en/x"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=STATION_ID,
+        data={CONF_STATION_ID: STATION_ID, CONF_STATION_TOKEN: token},
+    )
+    entry.add_to_hass(hass)
+    entry.runtime_data = SimpleNamespace(
+        last_update_success=True,
+        update_interval=timedelta(minutes=10),
+        baseline_species_count=1,
+        baseline_fetched_date=None,
+        lifetime_species_count=1,
+        station_timezone=None,
+        realtime_enabled=False,
+        realtime_connected=False,
+        data={
+            "audio": f"https://media.example/private/{token}/clip.flac",
+            "nested": [{"note": f"quoted tok{STATION_ID}en%2Fx here"}],
+            "count": 3,
+        },
+    )
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    dumped = json.dumps(diag, default=str)
+    assert token not in dumped
+    assert f"tok{STATION_ID}en%2Fx" not in dumped
+    assert diag["data"]["audio"] == "https://media.example/private/**REDACTED**/clip.flac"
+    assert diag["data"]["nested"][0]["note"] == "quoted **REDACTED** here"
+    assert diag["data"]["count"] == 3
+
+
 # ---- translations ---------------------------------------------------------- #
 
 
