@@ -44,9 +44,10 @@ blueprint:
           filter:
             domain: media_player
 
-# Several events can fire in one poll; queue the runs so each call plays in
-# turn instead of all but the first being dropped.
-mode: queued
+# play_media returns as soon as playback starts, so a queued run would cut
+# the clip off. Let the first clip finish and drop overlapping events quietly.
+mode: single
+max_exceeded: silent
 
 triggers:
   - trigger: device

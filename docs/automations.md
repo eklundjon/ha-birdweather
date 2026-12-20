@@ -58,6 +58,8 @@ Then go to **Settings → Automations & scenes → Create automation → Use blu
 
 The bird's photo is attached to the notification as its image. On Android it shows in the notification. On iOS it appears when you long-press or expand the notification.
 
+An imported blueprint doesn't update with the integration. To pick up a newer version, go to **Settings → Automations & scenes → Blueprints**, open the blueprint's ⋮ menu and choose **Re-import blueprint**. Automations built from it keep their settings, but any edits you made to the blueprint file itself are overwritten.
+
 ## Event reference
 
 All the device triggers are filters on one event, `birdweather_event`, which says what happened in its `type` field. You can also trigger on the event directly (**When → Other → Manual event**, event type `birdweather_event`), for example to cover several stations in one automation, or to match on other fields yourself.
