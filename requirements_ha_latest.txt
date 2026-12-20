@@ -13,4 +13,10 @@
 # When it rises past what `latest-python` in test.yml and .python-version give,
 # raise both together. Dependabot resolves with .python-version, so it won't
 # propose a release that needs a newer Python than that file says.
-pytest-homeassistant==2026.12.2
+#
+# The [bluetooth] extra installs the Bluetooth packages at the versions this
+# Home Assistant release pins. Without it, habluetooth comes in unpinned (via
+# home-assistant-bluetooth, as habluetooth>=4.0) and pip takes the newest, which
+# can break the package's own test fixtures: habluetooth 10.0.0 removed
+# util.recover_adapter, which the plugin patches at setup.
+pytest-homeassistant[bluetooth]==2026.12.2
