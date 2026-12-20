@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "BirdWeather Setup",
-        "description": "Pick a nearby public BirdWeather station, or type a name to search. Found {count} station(s). You can also paste a station ID directly. For a private station, enter its station token.",
+        "description": "Pick a nearby BirdWeather station, or type a name to search. Found {count} station(s). You can also paste a station ID directly.",
         "data": {
           "search": "Search stations by name",
           "station_id": "Station",
@@ -35,7 +35,7 @@
         },
         "data_description": {
           "bat_support": "Bats get their own sensors and events. Turning this off removes those and ignores bats entirely. Bird counts never include bats either way.",
-          "station_token": "Leave empty to keep the current token. A new token has to belong to this station. It's stored even when the station is public, and used if the station later isn't visible to the public API.",
+          "station_token": "Leave empty to keep the current token. A new token has to belong to this station. It's stored even when the public API can see the station, and used only if the station later goes missing from it.",
           "remove_station_token": "Forget the saved token and read the public API. Refused while the public API can't see this station, because the entry would stop working. Ignored if you enter a new token."
         }
       },
@@ -49,7 +49,7 @@
     },
     "error": {
       "cannot_connect": "Could not reach the BirdWeather API. Please try again.",
-      "invalid_station": "No public station was found with that ID. For a private station, enter its station token.",
+      "invalid_station": "No station was found with that ID. Check the number at the end of the station's address on app.birdweather.com.",
       "invalid_station_id": "A station ID is a number, such as 12345. Enter the number only, not a link.",
       "invalid_auth": "BirdWeather didn't accept that station token.",
       "station_id_required": "This station has no detections yet, so its ID can't be read from the token. Enter the station ID as well.",

@@ -1,14 +1,14 @@
 DOMAIN = "birdweather"
 
 # A BirdWeather station is identified by its station ID (chosen during
-# onboarding via nearby-station discovery, or pasted). Public stations need no
+# onboarding via nearby-station discovery, or pasted). Stations need no
 # credential — the GraphQL API serves their data anonymously.
 CONF_STATION_ID = "station_id"
 CONF_STATION_NAME = "station_name"
-# Optional station auth token, for a private station (or any station whose owner
-# prefers the authenticated REST API). It's a credential: kept in the entry's
-# data, redacted from diagnostics, and never logged. With no token the entry
-# reads the public GraphQL API exactly as before.
+# Optional station auth token, a fallback for a station the public API doesn't
+# return (BirdWeather can apparently mark one private; we haven't seen one).
+# It's a credential: kept in the entry's data, redacted from diagnostics, and
+# never logged. With no token the entry reads the public GraphQL API.
 CONF_STATION_TOKEN = "station_token"
 # Bat support is part of the entry's data, set in the setup flow and changed
 # through reconfigure (not an option): it decides which entities exist. When
@@ -23,7 +23,7 @@ BAT_ACTIVITY_QUIET_MINUTES = 60
 CONF_RADIUS_KM = "radius_km"
 DEFAULT_RADIUS_KM = 25
 
-# Public GraphQL endpoint (see client.py). No auth for public stations.
+# Public GraphQL endpoint (see client.py). No auth needed.
 API_URL = "https://app.birdweather.com/graphql"
 # Station-token REST API (see rest_client.py), used when a token is configured.
 REST_API_URL = "https://app.birdweather.com/api/v1"

@@ -134,7 +134,7 @@ def _station_label(s: dict[str, Any]) -> str:
 
 class BirdWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
     """Onboarding: discover a nearby public BirdWeather station (or search), or
-    add a station by its ID and station token (a private station)."""
+    add a station by its ID and station token."""
 
     VERSION = 1
 
@@ -161,7 +161,7 @@ class BirdWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
 
             if token:
                 # A token reads the station through the authenticated REST API,
-                # so the station needn't be public (or even be listed).
+                # so it works even for a station the public API doesn't return.
                 resolved, error = await _async_check_token(
                     async_get_clientsession(self.hass), token, station_id or None
                 )
@@ -241,8 +241,8 @@ class BirdWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_describe_station(self, station_id: str, token: str) -> dict[str, Any]:
         """Name (and bat edition) for a token-authenticated station.
 
-        A public station is looked up by ID for its real name. A private one
-        isn't visible there, so it's named after its ID. Whether it hears bats
+        A station the public API returns keeps its real name. One it doesn't
+        return is named after its ID. Whether it hears bats
         comes from the token, so a bat station still gets bat support pre-ticked.
         """
         session = async_get_clientsession(self.hass)
