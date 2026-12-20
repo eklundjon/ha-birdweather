@@ -8,8 +8,9 @@ records, and the new-species bootstrap.
 from __future__ import annotations
 
 import inspect
+import json
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from pathlib import Path
 
 import pytest
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
@@ -28,6 +29,18 @@ from custom_components.birdweather.coordinator import BirdWeatherCoordinator
 
 from .coordinator_helpers import make_client, make_coordinator
 from .ha_compat import MockConfigEntry
+
+_EXCEPTIONS = json.loads(
+    (Path(__file__).parents[1] / "custom_components/birdweather/strings.json").read_text()
+)["exceptions"]
+
+
+def _assert_failed_with(err: Exception, key: str, **placeholders: str) -> None:
+    """The error carries `key`, which strings.json translates, and these
+    placeholders. Checked instead of the English message, which can change."""
+    assert err.translation_key == key
+    assert key in _EXCEPTIONS
+    assert (err.translation_placeholders or {}) == placeholders
 
 
 def _iso(minutes_ago: int) -> str:
@@ -190,14 +203,14 @@ async def test_empty_baseline_does_not_hide_incoming_detections(hass: HomeAssist
     assert data["yearly_top_species"] == []
 
 
-@pytest.mark.usefixtures("exception_translations")
 async def test_failed_initial_baseline_retries_and_recovers(hass: HomeAssistant) -> None:
     client = make_client(baseline=[], detections={"detections": []})
     client.get_baseline_count.side_effect = BirdWeatherError("unavailable")
     coord = make_coordinator(hass, client=client)
 
-    with pytest.raises(UpdateFailed, match="Rarity baseline not yet available"):
+    with pytest.raises(UpdateFailed) as excinfo:
         await coord._async_update_data()
+    _assert_failed_with(excinfo.value, "no_baseline")
     assert coord.baseline_fetched_date is None
 
     client.get_baseline_count.side_effect = None
@@ -221,33 +234,34 @@ async def test_failed_baseline_refresh_preserves_cached_data(hass: HomeAssistant
     assert coord.baseline_fetched_date == yesterday
 
 
-@pytest.mark.usefixtures("exception_translations")
 async def test_empty_baseline_does_not_mask_detection_feed_failure(hass: HomeAssistant) -> None:
     client = make_client(baseline=[])
     client.get_raw_detections.side_effect = BirdWeatherError("unavailable")
     coord = make_coordinator(hass, client=client)
 
-    with pytest.raises(
-        UpdateFailed, match="^Error communicating with BirdWeather API: unavailable$"
-    ):
+    with pytest.raises(UpdateFailed) as excinfo:
         await coord._async_update_data()
+    _assert_failed_with(excinfo.value, "cannot_connect", error="unavailable")
 
 
-@pytest.mark.usefixtures("exception_translations")
 @pytest.mark.parametrize("cached_baseline", [[], None, {"invalid": "cache"}])
-async def test_empty_baseline_cache_survives_restart_during_outage(hass, cached_baseline) -> None:
+async def test_empty_baseline_cache_survives_restart_during_outage(
+    hass: HomeAssistant, hass_storage, cached_baseline
+) -> None:
+    if cached_baseline is not None:
+        hass_storage["birdweather.12345.yearly"] = {"version": 1, "data": cached_baseline}
     client = make_client()
     client.get_baseline_count.side_effect = BirdWeatherError("unavailable")
-    coord = make_coordinator(hass=hass, client=client)
-    coord._yearly_store.async_load = AsyncMock(return_value=cached_baseline)
+    coord = make_coordinator(hass, client=client)
     await coord._load_stores()
 
     if cached_baseline == []:
         data = await coord._async_update_data()
         assert data["yearly_top_species"] == []
     else:
-        with pytest.raises(UpdateFailed, match="Rarity baseline not yet available"):
+        with pytest.raises(UpdateFailed) as excinfo:
             await coord._async_update_data()
+        _assert_failed_with(excinfo.value, "no_baseline")
 
 
 async def test_feed_confidence_filter_drops_low_events(hass: HomeAssistant) -> None:

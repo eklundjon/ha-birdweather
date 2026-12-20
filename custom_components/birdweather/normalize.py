@@ -88,22 +88,14 @@ def _filter_by_confidence(
     return [
         it
         for it in items
-        if isinstance(it, dict)
-        and isinstance(it.get("confidence"), (int, float))
+        if isinstance(it.get("confidence"), (int, float))
         and it["confidence"] >= threshold
     ]
 
 
-def _filter_by_dt(raw: Any, threshold: datetime) -> list[dict[str, Any]]:
-    if not isinstance(raw, dict):
-        return []
-    items = raw.get("detections", [])
-    if not isinstance(items, list):
-        return []
+def _filter_by_dt(raw: dict[str, Any], threshold: datetime) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
+    for item in raw["detections"]:
         dt = _parse_dt(item.get("dt"))
         if dt is not None and dt >= threshold:
             out.append(item)
@@ -149,7 +141,7 @@ def _ml_url(sp_code: str | None) -> str | None:
 
 
 def _normalise_detections(
-    raw: Any, audio_enabled: bool = True
+    raw: dict[str, Any], audio_enabled: bool = True
 ) -> list[dict[str, Any]]:
     """Collapse the flat event list to one record per species, newest first.
 
@@ -157,16 +149,8 @@ def _normalise_detections(
     `confidence`/`audio` ride along on the per-species record. `audio_url` is
     only surfaced when audio is enabled (else None → no play button).
     """
-    if not isinstance(raw, dict):
-        return []
-    items = raw.get("detections", [])
-    if not isinstance(items, list):
-        return []
-
     by_species: dict[str, dict[str, Any]] = {}
-    for item in items:
-        if not isinstance(item, dict):
-            continue
+    for item in raw["detections"]:
         sp_code = item.get("spCode", "")
         key = sp_code or item.get("cn") or "Unknown"
         dt_str = item.get("dt")
@@ -214,17 +198,10 @@ def _normalise_detections(
     return results
 
 
-def _first_seen_per_species(raw: Any) -> dict[str, str]:
+def _first_seen_per_species(raw: dict[str, Any]) -> dict[str, str]:
     out: dict[str, str] = {}
     best_parsed: dict[str, datetime] = {}
-    if not isinstance(raw, dict):
-        return out
-    items = raw.get("detections", [])
-    if not isinstance(items, list):
-        return out
-    for item in items:
-        if not isinstance(item, dict):
-            continue
+    for item in raw["detections"]:
         sp = item.get("cn") or "Unknown"
         dt_str = item.get("dt")
         parsed = _parse_dt(dt_str)
@@ -237,25 +214,20 @@ def _first_seen_per_species(raw: Any) -> dict[str, str]:
     return out
 
 
-def _process_baseline_count(raw: Any) -> tuple[dict[str, int], int, list[dict[str, Any]]]:
+def _process_baseline_count(
+    raw: list[dict[str, Any]],
+) -> tuple[dict[str, int], int, list[dict[str, Any]]]:
     """Return (species→rank, species_count, items) from a `[{bird, count}]`
-    rarity baseline (BirdWeather topSpecies, common-name-keyed)."""
-    if not isinstance(raw, list):
-        return {}, 0, []
-    sorted_items = sorted(
-        [item for item in raw if isinstance(item, dict)],
-        key=lambda x: int(x.get("count", 0)),
-        reverse=True,
-    )
+    rarity baseline (BirdWeather topSpecies, common-name-keyed). Both clients
+    build it, and leave out species without a name."""
+    sorted_items = sorted(raw, key=lambda x: int(x["count"]), reverse=True)
     ranks: dict[str, int] = {}
     items: list[dict[str, Any]] = []
     for idx, item in enumerate(sorted_items):
-        name = item.get("bird", "")
-        if not name:
-            continue
+        name = item["bird"]
         rank = idx + 1
         ranks[name] = rank
-        items.append({"species": name, "count": int(item.get("count", 0)), "rank": rank})
+        items.append({"species": name, "count": int(item["count"]), "rank": rank})
     return ranks, len(ranks), items
 
 
@@ -294,23 +266,16 @@ def _ranked(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _build_recent_events(
-    raw: Any,
+    raw: dict[str, Any],
     baseline_ranks: dict[str, int],
     baseline_species_count: int,
     image_url_for,
     limit: int,
     audio_enabled: bool = True,
 ) -> list[dict[str, Any]]:
-    if not isinstance(raw, dict):
-        return []
-    items = raw.get("detections", [])
-    if not isinstance(items, list):
-        return []
     denom = max(baseline_species_count, 1)
     events: list[dict[str, Any]] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
+    for item in raw["detections"]:
         dt_str = item.get("dt")
         if not isinstance(dt_str, str) or not dt_str:
             continue

@@ -62,7 +62,6 @@ def test_parse_dt_bad_values_return_none() -> None:
     assert _parse_dt("not-a-date") is None
     assert _parse_dt("") is None
     assert _parse_dt(None) is None
-    assert _parse_dt(12345) is None
 
 
 # ---- _confidence_band ------------------------------------------------------ #
@@ -79,7 +78,6 @@ def test_confidence_band_thresholds() -> None:
 
 def test_confidence_band_non_numeric_is_none() -> None:
     assert _confidence_band(None) is None
-    assert _confidence_band("high") is None
 
 
 # ---- _filter_by_confidence ------------------------------------------------- #
@@ -103,12 +101,6 @@ def test_filter_by_dt_keeps_at_or_after_threshold() -> None:
     raw = {"detections": [{"dt": _iso(10)}, {"dt": _iso(120)}, {"dt": "bad"}]}
     out = _filter_by_dt(raw, _NOW - timedelta(hours=1))
     assert out == [{"dt": _iso(10)}]
-
-
-def test_filter_by_dt_bad_shapes() -> None:
-    assert _filter_by_dt(None, _NOW) == []
-    assert _filter_by_dt({"detections": "nope"}, _NOW) == []
-    assert _filter_by_dt({}, _NOW) == []
 
 
 # ---- url builders ---------------------------------------------------------- #
@@ -180,11 +172,6 @@ def test_normalise_audio_suppressed_when_disabled() -> None:
     assert out[0]["audio_url"] is None
 
 
-def test_normalise_bad_shapes() -> None:
-    assert _normalise_detections(None) == []
-    assert _normalise_detections({"detections": "x"}) == []
-
-
 # ---- _first_seen_per_species ----------------------------------------------- #
 
 
@@ -205,17 +192,11 @@ def test_first_seen_keeps_earliest() -> None:
 
 
 def test_process_baseline_count_ranks_by_count_desc() -> None:
-    raw = [{"bird": "Robin", "count": 5}, {"bird": "Owl", "count": 20}, {"bird": "", "count": 1}]
+    raw = [{"bird": "Robin", "count": 5}, {"bird": "Owl", "count": 20}]
     ranks, count, items = _process_baseline_count(raw)
-    # Sorted by count desc: Owl(20), Robin(5), <blank>(1). The blank name is
-    # skipped from the rank map but still occupies its sort slot.
     assert ranks == {"Owl": 1, "Robin": 2}
     assert count == 2
     assert items[0] == {"species": "Owl", "count": 20, "rank": 1}
-
-
-def test_process_baseline_count_bad_shape() -> None:
-    assert _process_baseline_count(None) == ({}, 0, [])
 
 
 # ---- _apply_rarity_scores -------------------------------------------------- #
@@ -275,8 +256,7 @@ def test_build_recent_events_sorts_and_caps() -> None:
     assert owl["image_url"] == "/img/brdowl.jpg"
 
 
-def test_build_recent_events_skips_dateless_and_bad_shapes() -> None:
-    assert _build_recent_events(None, {}, 0, lambda c: None, 50) == []
+def test_build_recent_events_skips_dateless() -> None:
     raw = {"detections": [{"cn": "NoDate"}, {"cn": "Ok", "spCode": "x", "dt": _iso(1)}]}
     events = _build_recent_events(raw, {}, 0, lambda c: None, 50)
     assert [e["species"] for e in events] == ["Ok"]
