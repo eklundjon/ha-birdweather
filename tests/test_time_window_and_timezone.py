@@ -326,15 +326,13 @@ async def test_overview_gets_no_timezone_for_an_unnamed_zone(hass: HomeAssistant
 
 
 async def test_diagnostics_report_the_station_timezone(hass: HomeAssistant) -> None:
-    from types import SimpleNamespace
-
     client = make_client(baseline=_BASELINE, timezone="Pacific/Auckland")
     coord = make_coordinator(hass, client=client)
     coord.last_update_success = True
     coord.data = await coord._async_update_data()
-    entry = SimpleNamespace(runtime_data=coord, as_dict=lambda: {"data": {}})
+    coord.config_entry.runtime_data = coord
 
-    diag = await async_get_config_entry_diagnostics(None, entry)
+    diag = await async_get_config_entry_diagnostics(hass, coord.config_entry)
     assert diag["coordinator"]["station_timezone"] == "Pacific/Auckland"
     assert diag["data"]["detections_truncated"] is False
 
