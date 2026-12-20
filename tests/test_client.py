@@ -221,7 +221,8 @@ def test_normalise_detection_maps_species_and_extras() -> None:
         "species": {
             "commonName": "American Robin", "scientificName": "Turdus migratorius",
             "ebirdCode": "amerob", "imageUrl": "i.jpg", "thumbnailUrl": "t.jpg",
-            "ebirdUrl": "e", "wikipediaUrl": "w", "imageCredit": "<a href='x'>Cred</a>",
+            "ebirdUrl": "e", "wikipediaUrl": "w",
+            "imageCredit": '<a href="//commons.wikimedia.org/wiki/User:Cred">Cred</a>',
         },
         "timestamp": "2026-06-01T12:00:00Z",
         "confidence": 0.9, "score": 1, "certainty": "likely",
@@ -233,6 +234,7 @@ def test_normalise_detection_maps_species_and_extras() -> None:
     assert out["audio_url"] == "s.mp3"
     assert out["confidence"] == 0.9
     assert out["image_credit"] == "Cred"
+    assert out["image_credit_url"] == "https://commons.wikimedia.org/wiki/User:Cred"
 
 
 def test_normalise_detection_handles_missing_species() -> None:

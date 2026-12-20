@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -23,10 +24,7 @@ from custom_components.birdweather.const import (
     CONF_STATION_ID,
     DOMAIN,
 )
-from custom_components.birdweather.coordinator import (
-    _UPDATE_FAILED_TAKES_RETRY_AFTER,
-    BirdWeatherCoordinator,
-)
+from custom_components.birdweather.coordinator import BirdWeatherCoordinator
 
 from .coordinator_helpers import make_client, make_coordinator
 from .ha_compat import MockConfigEntry
@@ -313,9 +311,13 @@ async def _poll_with_detections_error(hass: HomeAssistant, err: Exception) -> Up
 
 
 async def test_rate_limit_delays_next_refresh(hass: HomeAssistant) -> None:
-    """A Retry-After longer than the poll interval sets retry_after (2025.12+)."""
+    """A Retry-After longer than the poll interval sets retry_after (2025.12+).
+
+    Gated on the version, not on the coordinator's own feature check, so a
+    broken check fails here instead of taking the other branch.
+    """
     err = await _poll_with_detections_error(hass, BirdWeatherError("429", retry_after=1800))
-    if _UPDATE_FAILED_TAKES_RETRY_AFTER:
+    if (MAJOR_VERSION, MINOR_VERSION) >= (2025, 12):
         assert err.retry_after == 1800
     else:
         assert getattr(err, "retry_after", None) is None
