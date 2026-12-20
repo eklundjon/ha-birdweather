@@ -1,76 +1,53 @@
-"""Drive the real BirdWeatherCoordinator._async_update_data against the live
-API, with HA's Store/hass faked out, to confirm the full pipeline produces a
-complete sensor data dict. Run with the HA venv.
+"""Drive the real BirdWeatherCoordinator against the live API, to confirm the
+full pipeline produces a complete sensor data dict.
 
     python scripts/coordinator_smoke.py [station_id]
+
+Run it with .venv-test or .venv-min: it needs the HA test package
+(pytest-homeassistant or PHACC), not just Home Assistant.
+
+The coordinator is built with its real __init__ (and its real client), on a
+test Home Assistant from the HA test package with storage mocked, so nothing
+is written. It runs the real startup (_async_setup: stores, client choice)
+and then one poll, with bat support on.
 """
 
 import asyncio
 import sys
+import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
-import aiohttp
+from aiohttp.resolver import ThreadedResolver
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from custom_components.birdweather.client import BirdWeatherClient  # noqa: E402
-from custom_components.birdweather.coordinator import (
-    BirdWeatherCoordinator,  # noqa: E402
+from custom_components.birdweather.const import CONF_BAT_SUPPORT  # noqa: E402
+from custom_components.birdweather.coordinator import (  # noqa: E402
+    BirdWeatherCoordinator,
 )
-
-
-class _FakeStore:
-    async def async_load(self):
-        return None
-
-    async def async_save(self, data):
-        return None
-
-
-class _FakeEntry:
-    options: dict = {}
+from tests.coordinator_helpers import add_entry  # noqa: E402
+from tests.ha_compat import async_test_home_assistant, mock_storage  # noqa: E402
 
 
 async def main(station_id: str) -> None:
-    async with aiohttp.ClientSession() as session:
-        coord = BirdWeatherCoordinator.__new__(BirdWeatherCoordinator)
-        # Inject just what _async_update_data touches.
-        coord.station_id = station_id
-        coord.device_name = "Test Station"
-        coord._client = BirdWeatherClient(session)
-        coord.config_entry = _FakeEntry()
-        coord.hass = None  # only used by _fire_event, which won't run on poll 1
-        coord._baseline_ranks = {}
-        coord._baseline_species_count = 0
-        coord._baseline_fetched_date = None
-        coord._baseline_available = False
-        coord._baseline_items = []
-        coord._diel_by_species = {}
-        coord._diel_station = []
-        coord._diel_fetched_date = None
-        coord._stats_imported_date = None
-        coord._event_buffer = []
-        coord._seen_species = {}
-        coord._sp_codes = {}
-        coord._sci_names = {}
-        coord._last_seen = {}
-        coord._image_urls = {}
-        coord._image_attr = {}
-        coord._links_cache = {}
-        coord._bats = {}
-        coord._bat_support = True  # exercise the bat feed against the live station too
-        coord._last_by_class = {"bird": None, "bat": None}
-        coord._prev_recent_bats = None
-        coord._seven_day_data = {}
-        coord._prev_recent_species = None
-        # Drives _async_update_data directly (not _async_setup), so stores are
-        # never loaded — the fakes above stand in.
-        for attr in (
-            "_store", "_last_seen_store", "_yearly_store", "_seven_day_store",
-            "_events_store", "_meta_store", "_by_class_store",
-        ):
-            setattr(coord, attr, _FakeStore())
-
-        data = await coord._async_update_data()
+    # The client session HA hands the coordinator wants an mDNS resolver, which
+    # needs HA's network integration; the test plugin swaps it out the same way.
+    with (
+        tempfile.TemporaryDirectory() as config_dir,
+        mock_storage(),
+        patch(
+            "homeassistant.helpers.aiohttp_client._async_make_resolver",
+            return_value=ThreadedResolver(),
+        ),
+    ):
+        async with async_test_home_assistant(config_dir=config_dir) as hass:
+            # Bat support on, to exercise the bat feed against the live station too.
+            entry = add_entry(
+                hass, station_id=station_id, data={CONF_BAT_SUPPORT: True}
+            )
+            coord = BirdWeatherCoordinator(hass, entry)
+            await coord._async_setup()
+            data = await coord._async_update_data()
 
     print("data keys:", list(data.keys()))
     print()

@@ -67,12 +67,12 @@ def _capture(hass: HomeAssistant) -> list:
 # ---- seeding ---------------------------------------------------------------- #
 
 
-async def test_fresh_install_seeds_the_full_species_history() -> None:
+async def test_fresh_install_seeds_the_full_species_history(hass: HomeAssistant) -> None:
     history = ["American Robin", "Barred Owl"] + [f"Species {i}" for i in range(150)]
     client = make_client(
         baseline=_BASELINE, detections=_feed(_ROBIN_30M), known_species=history
     )
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
 
     data = await coord._async_update_data()
 
@@ -88,13 +88,13 @@ async def test_fresh_install_seeds_the_full_species_history() -> None:
     assert client.get_known_species.await_args.kwargs == {"today": datetime.now(dt_util.get_default_time_zone()).date()}
 
 
-async def test_seeded_history_keeps_24h_first_heard_times_and_hides_undated() -> None:
+async def test_seeded_history_keeps_24h_first_heard_times_and_hides_undated(hass: HomeAssistant) -> None:
     client = make_client(
         baseline=_BASELINE,
         detections=_feed(_ROBIN_30M),
         known_species=["American Robin", "Barred Owl"],
     )
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
 
     data = await coord._async_update_data()
 
@@ -109,17 +109,17 @@ async def test_seeded_history_keeps_24h_first_heard_times_and_hides_undated() ->
     assert coord.known_species == ["American Robin", "Barred Owl"]
 
 
-async def test_quiet_fresh_install_still_seeds_history() -> None:
+async def test_quiet_fresh_install_still_seeds_history(hass: HomeAssistant) -> None:
     """Nothing heard in 24 hours: the history alone seeds the log."""
     client = make_client(baseline=_BASELINE, known_species=["Barred Owl", "Wood Thrush"])
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
 
     await coord._async_update_data()
 
     assert set(coord._seen_species) == {"Barred Owl", "Wood Thrush"}
 
 
-async def test_history_is_saved_with_the_seen_species_log() -> None:
+async def test_history_is_saved_with_the_seen_species_log(hass: HomeAssistant) -> None:
     saved: list[dict] = []
 
     class _Store:
@@ -130,6 +130,7 @@ async def test_history_is_saved_with_the_seen_species_log() -> None:
             saved.append(dict(data))
 
     coord = make_coordinator(
+        hass,
         client=make_client(baseline=_BASELINE, known_species=["Barred Owl"]),
         _store=_Store(),
     )
@@ -137,9 +138,9 @@ async def test_history_is_saved_with_the_seen_species_log() -> None:
     assert saved[-1] == {"Barred Owl": ""}
 
 
-async def test_empty_history_falls_back_to_the_24h_seed_and_is_not_refetched() -> None:
+async def test_empty_history_falls_back_to_the_24h_seed_and_is_not_refetched(hass: HomeAssistant) -> None:
     client = make_client(baseline=_BASELINE, detections=_feed(_ROBIN_30M), known_species=[])
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
 
     await coord._async_update_data()
     await coord._async_update_data()
@@ -148,12 +149,12 @@ async def test_empty_history_falls_back_to_the_24h_seed_and_is_not_refetched() -
     client.get_known_species.assert_awaited_once()
 
 
-async def test_failed_history_fetch_keeps_the_24h_seed_and_retries() -> None:
+async def test_failed_history_fetch_keeps_the_24h_seed_and_retries(hass: HomeAssistant) -> None:
     client = make_client(
         baseline=_BASELINE, detections=_feed(_ROBIN_30M), known_species=["Barred Owl"]
     )
     client.get_known_species.side_effect = BirdWeatherError("boom")
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
 
     await coord._async_update_data()  # the poll itself still succeeds
 
@@ -341,8 +342,9 @@ async def test_without_history_a_known_species_would_fire(hass: HomeAssistant) -
     ]
 
 
-async def test_watched_list_shows_no_date_for_historical_species() -> None:
+async def test_watched_list_shows_no_date_for_historical_species(hass: HomeAssistant) -> None:
     coord = make_coordinator(
+        hass,
         client=make_client(baseline=_BASELINE, known_species=["Barred Owl"]),
         options={CONF_WATCHED_EXTRA: "barred owl"},
     )

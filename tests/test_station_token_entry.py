@@ -321,10 +321,10 @@ async def test_rejected_token_at_setup_starts_reauth(hass: HomeAssistant, failin
 
 @pytest.mark.usefixtures("exception_translations")
 @pytest.mark.parametrize("failing", ["get_baseline_count", "get_raw_detections"])
-async def test_poll_raises_auth_failed_with_a_translated_message(failing) -> None:
+async def test_poll_raises_auth_failed_with_a_translated_message(hass: HomeAssistant, failing) -> None:
     client = make_client(baseline=_BASELINE, detections=_DETECTIONS)
     getattr(client, failing).side_effect = BirdWeatherAuthError("rejected")
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     with pytest.raises(ConfigEntryAuthFailed) as exc:
         await coord._async_update_data()
     assert exc.value.translation_key == "invalid_token"
@@ -332,13 +332,13 @@ async def test_poll_raises_auth_failed_with_a_translated_message(failing) -> Non
 
 
 @pytest.mark.usefixtures("exception_translations")
-async def test_other_errors_are_still_plain_update_failures() -> None:
+async def test_other_errors_are_still_plain_update_failures(hass: HomeAssistant) -> None:
     from homeassistant.helpers.update_coordinator import UpdateFailed
 
     client = make_client(baseline=_BASELINE)
     client.get_raw_detections.side_effect = BirdWeatherError("HTTP 500")
     with pytest.raises(UpdateFailed):
-        await make_coordinator(client=client)._async_update_data()
+        await make_coordinator(hass, client=client)._async_update_data()
 
 
 # ---- diagnostics ----------------------------------------------------------- #

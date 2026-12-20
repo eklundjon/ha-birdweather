@@ -14,9 +14,17 @@ from importlib.util import find_spec
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 
 if find_spec("pytest_homeassistant") is not None:
-    from pytest_homeassistant.common import MockConfigEntry
+    from pytest_homeassistant.common import (
+        MockConfigEntry,
+        async_test_home_assistant,
+        mock_storage,
+    )
 else:
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant_custom_component.common import (
+        MockConfigEntry,
+        async_test_home_assistant,
+        mock_storage,
+    )
 
 # Lovelace config that keeps dashboard resources in YAML, where the integration
 # can't add to them. HA 2026.12 removed `mode: yaml` (Lovelace now runs in
@@ -28,4 +36,9 @@ LOVELACE_YAML_RESOURCES = (
     else {"mode": "yaml"}
 )
 
-__all__ = ["LOVELACE_YAML_RESOURCES", "MockConfigEntry"]
+__all__ = [
+    "LOVELACE_YAML_RESOURCES",
+    "MockConfigEntry",
+    "async_test_home_assistant",
+    "mock_storage",
+]
