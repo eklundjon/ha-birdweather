@@ -84,6 +84,33 @@ _BAT_TOP_LIMIT = 100
 # `{"success": false, "message": "Access denied"}`.
 _AUTH_STATUSES = frozenset({401, 403})
 _REDACTED = "***"
+# The token's path segment, however the URL ended up encoded. aiohttp's URL
+# handling decodes some characters the client percent-encoded (`=` stays `=`,
+# `+` stays `+`), so neither the raw nor the quoted token may match the URL in
+# an error message.
+_TOKEN_SEGMENT = re.compile(r"(/stations/)[^/?#\s]+")
+_STATION_ID = re.compile(r"[0-9]+")
+
+
+def is_valid_token(token: str) -> bool:
+    """Whether `token` can stand as one path segment of the REST URL.
+
+    Empty, `.` and `..` would change the path itself (`..` reaches
+    `/api/v1/stats`), and whitespace or control characters are never part of a
+    real token. BirdWeather decides whether the rest is a valid token.
+    """
+    return (
+        bool(token)
+        and token not in {".", ".."}
+        and token.isprintable()
+        and not any(c.isspace() for c in token)
+    )
+
+
+def is_valid_station_id(station_id: str) -> bool:
+    """BirdWeather station IDs are numbers. The ID ends up in `.storage` file
+    names and statistic IDs, so nothing else may get through."""
+    return bool(_STATION_ID.fullmatch(station_id))
 
 
 def _months_ago(now: datetime, months: int) -> datetime:
@@ -195,11 +222,12 @@ class BirdWeatherRestClient(BirdWeatherSource):
     # --- transport -----------------------------------------------------------
 
     def _scrub(self, text: str) -> str:
-        """Remove the token (raw or URL-encoded) from an error message."""
+        """Remove the token (raw, URL-encoded, or as a request URL carries it)
+        from an error message."""
         for secret in (self._token, quote(self._token, safe="")):
             if secret:
                 text = text.replace(secret, _REDACTED)
-        return text
+        return _TOKEN_SEGMENT.sub(rf"\g<1>{_REDACTED}", text)
 
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         query = {k: v for k, v in (params or {}).items() if v is not None}
@@ -263,7 +291,10 @@ class BirdWeatherRestClient(BirdWeatherSource):
         payload = await self._get("detections", {"limit": 1})
         for node in payload.get("detections") or []:
             if node.get("stationId") is not None:
-                return str(node["stationId"])
+                station_id = str(node["stationId"])
+                if not is_valid_station_id(station_id):
+                    raise BirdWeatherError("unexpected station ID in the reply")
+                return station_id
         return None
 
     # --- species details (public GraphQL, cached here) -----------------------

@@ -203,6 +203,36 @@ async def test_token_errors_re_render_the_form(
     assert result["errors"] == {"base": error}
 
 
+@pytest.mark.parametrize(
+    ("user_input", "error"),
+    [
+        ({CONF_STATION_TOKEN: ".."}, "invalid_auth"),
+        ({CONF_STATION_TOKEN: "."}, "invalid_auth"),
+        ({CONF_STATION_TOKEN: "two words"}, "invalid_auth"),
+        (
+            {CONF_STATION_TOKEN: TOKEN, CONF_STATION_ID: "../../escape"},
+            "invalid_station_id",
+        ),
+        (
+            {
+                CONF_STATION_TOKEN: TOKEN,
+                CONF_STATION_ID: "https://app.birdweather.com/stations/12345",
+            },
+            "invalid_station_id",
+        ),
+    ],
+)
+async def test_unusable_token_or_station_id_is_refused_before_any_request(
+    hass: HomeAssistant, user_input, error
+) -> None:
+    result, rest_cls = await _start(
+        hass, rest=_rest_client(station_id=None), user_input=user_input
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": error}
+    rest_cls.assert_not_called()
+
+
 async def test_token_for_an_already_configured_station_aborts(hass: HomeAssistant) -> None:
     MockConfigEntry(
         domain=DOMAIN, unique_id=STATION_ID, data={CONF_STATION_ID: STATION_ID}
@@ -428,6 +458,20 @@ async def test_reauth_of_a_loaded_entry_leaves_the_reload_to_its_listener(
         )
     assert result["reason"] == "reauth_successful"
     schedule.assert_not_called()
+
+
+@pytest.mark.parametrize("token", ["   ", ".."])
+async def test_reauth_refuses_a_blank_or_unusable_token(hass: HomeAssistant, token) -> None:
+    entry = _entry(hass, **{CONF_STATION_TOKEN: TOKEN})
+    result = await entry.start_reauth_flow(hass)
+    with patch(_REST, return_value=_rest_client()) as rest_cls:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_STATION_TOKEN: token}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data[CONF_STATION_TOKEN] == TOKEN
+    rest_cls.assert_not_called()
 
 
 @pytest.mark.parametrize(

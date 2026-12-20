@@ -59,7 +59,7 @@ from .const import (
     RARITY_PERIOD_MONTHS,
     RECENT_WINDOW_HOURS,
 )
-from .rest_client import BirdWeatherRestClient
+from .rest_client import BirdWeatherRestClient, is_valid_station_id, is_valid_token
 
 SECTION_ADVANCED = "advanced"
 
@@ -94,10 +94,18 @@ async def _async_check_token(
     Returns `(station_id, error)`. The station ID is the one passed in, or, when
     it wasn't, the ID the station's newest detection carries (a token alone
     doesn't name its station). `error` is a translation key: `invalid_auth`
-    (BirdWeather rejected the token), `cannot_connect`, `station_id_required`
-    (no ID given and none to read yet) or `station_mismatch` (the token belongs
-    to another station than the ID given). The token is never logged.
+    (BirdWeather rejected the token, or it's empty or can't be a token),
+    `invalid_station_id` (the ID given isn't a number), `cannot_connect`,
+    `station_id_required` (no ID given and none to read yet) or
+    `station_mismatch` (the token belongs to another station than the ID
+    given). The token is never logged.
     """
+    if not is_valid_token(token):
+        return None, "invalid_auth"
+    # Without detections the typed ID is taken as given, and it names the
+    # entry's .storage files, so only a number gets through.
+    if station_id and not is_valid_station_id(station_id):
+        return None, "invalid_station_id"
     rest = BirdWeatherRestClient(session, token)
     try:
         await rest.get_stats(period="day")

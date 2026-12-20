@@ -50,6 +50,7 @@
     "error": {
       "cannot_connect": "Could not reach the BirdWeather API. Please try again.",
       "invalid_station": "No public station was found with that ID. For a private station, enter its station token.",
+      "invalid_station_id": "A station ID is a number, such as 12345. Enter the number only, not a link.",
       "invalid_auth": "BirdWeather didn't accept that station token.",
       "station_id_required": "This station has no detections yet, so its ID can't be read from the token. Enter the station ID as well.",
       "station_mismatch": "That station token belongs to a different station than the ID.",
