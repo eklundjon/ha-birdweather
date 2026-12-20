@@ -164,25 +164,20 @@ class BirdWeatherBirdListCardEditor extends HTMLElement {
       if (this._hass) entityField.hass = this._hass;
       entityField.value = this._config?.entity ?? "";
       entityField.addEventListener("value-changed", (e) => this._fire({ entity: e.detail.value }));
-    } else if (customElements.get("ha-selector")) {
+    } else {
       entityField = document.createElement("ha-selector");
       entityField.label = "Entity";
       entityField.selector = { entity: { domain: ["sensor"], integration: "birdweather" } };
       if (this._hass) entityField.hass = this._hass;
       entityField.value = this._config?.entity ?? "";
       entityField.addEventListener("value-changed", (e) => this._fire({ entity: e.detail.value }));
-    } else {
-      entityField = document.createElement("ha-textfield");
-      entityField.label = "Entity ID";
-      entityField.value = this._config?.entity ?? "";
-      entityField.addEventListener("change", (e) => this._fire({ entity: e.target.value }));
     }
     entityField.style.cssText = "display:block;width:100%";
     this._picker = entityField;
 
-    // Title + Max-items use ha-selector (not ha-textfield): ha-textfield
-    // isn't reliably registered in the card-editor context across
-    // browsers and renders invisibly, whereas ha-selector always is.
+    // Every field below is an ha-selector, which Home Assistant has had
+    // since 2022.4. ha-textfield isn't reliably registered in the
+    // card-editor context and renders invisibly.
     const titleField = document.createElement("ha-selector");
     titleField.label = "Title (optional)";
     titleField.selector = { text: {} };
@@ -207,118 +202,110 @@ class BirdWeatherBirdListCardEditor extends HTMLElement {
     form.append(entityField, titleField, topField);
 
     // Row size (density) — scales the compact-row photo, padding, and text.
-    // ha-selector dropdown; skipped on older HA without ha-selector (the
-    // YAML key still works).
-    if (customElements.get("ha-selector")) {
-      const sizeField = document.createElement("ha-selector");
-      sizeField.label = "Row size";
-      sizeField.selector = {
-        select: {
-          mode: "dropdown",
-          options: [
-            { value: "small", label: "Small" },
-            { value: "medium", label: "Medium" },
-            { value: "large", label: "Large" },
-          ],
-        },
-      };
-      if (this._hass) sizeField.hass = this._hass;
-      sizeField.value = this._config?.row_size ?? "small";
-      sizeField.style.cssText = "display:block;width:100%";
-      sizeField.addEventListener("value-changed", (e) => this._fire({ row_size: e.detail.value }));
-      this._sizeField = sizeField;
-      form.append(sizeField);
+    const sizeField = document.createElement("ha-selector");
+    sizeField.label = "Row size";
+    sizeField.selector = {
+      select: {
+        mode: "dropdown",
+        options: [
+          { value: "small", label: "Small" },
+          { value: "medium", label: "Medium" },
+          { value: "large", label: "Large" },
+        ],
+      },
+    };
+    if (this._hass) sizeField.hass = this._hass;
+    sizeField.value = this._config?.row_size ?? "small";
+    sizeField.style.cssText = "display:block;width:100%";
+    sizeField.addEventListener("value-changed", (e) => this._fire({ row_size: e.detail.value }));
+    this._sizeField = sizeField;
+    form.append(sizeField);
+
+    // Optional per-row external reference link toggles.
+    const ebirdField = document.createElement("ha-selector");
+    ebirdField.label = "eBird links in compact view";
+    ebirdField.selector = { boolean: {} };
+    if (this._hass) ebirdField.hass = this._hass;
+    ebirdField.value = !!this._config?.show_ebird;
+    ebirdField.addEventListener("value-changed", (e) => this._fire({ show_ebird: e.detail.value }));
+    this._ebirdField = ebirdField;
+
+    const aabField = document.createElement("ha-selector");
+    aabField.label = "All About Birds links in compact view";
+    aabField.selector = { boolean: {} };
+    if (this._hass) aabField.hass = this._hass;
+    aabField.value = !!this._config?.show_allaboutbirds;
+    aabField.addEventListener("value-changed", (e) => this._fire({ show_allaboutbirds: e.detail.value }));
+    this._aabField = aabField;
+
+    const mlField = document.createElement("ha-selector");
+    mlField.label = "Macaulay Library links in compact view";
+    mlField.selector = { boolean: {} };
+    if (this._hass) mlField.hass = this._hass;
+    mlField.value = !!this._config?.show_macaulay;
+    mlField.addEventListener("value-changed", (e) => this._fire({ show_macaulay: e.detail.value }));
+    this._mlField = mlField;
+
+    // BirdWeather reference link — the one link the canonical Haikubox card
+    // omits (it has no BirdWeather URL). BirdWeather-only delta.
+    const bwField = document.createElement("ha-selector");
+    bwField.label = "BirdWeather links in compact view";
+    bwField.selector = { boolean: {} };
+    if (this._hass) bwField.hass = this._hass;
+    bwField.value = !!this._config?.show_birdweather;
+    bwField.addEventListener("value-changed", (e) => this._fire({ show_birdweather: e.detail.value }));
+    this._bwField = bwField;
+
+    const fields = [ebirdField, aabField, mlField, bwField];
+
+    // Confidence band in the expanded detail view (default on). Shows a
+    // low/medium/high chip alongside the count / last-heard metrics.
+    if (FEATURES.confidence) {
+      const confField = document.createElement("ha-selector");
+      confField.label = "Show confidence in detail view";
+      confField.selector = { boolean: {} };
+      if (this._hass) confField.hass = this._hass;
+      confField.value = this._config?.show_confidence !== false;
+      confField.addEventListener("value-changed", (e) => this._fire({ show_confidence: e.detail.value }));
+      this._confField = confField;
+      fields.push(confField);
     }
 
-    // Optional per-row external reference link toggles. ha-selector
-    // boolean renders a themed switch; skipped entirely on older HA
-    // without ha-selector (the YAML keys still work).
-    if (customElements.get("ha-selector")) {
-      const ebirdField = document.createElement("ha-selector");
-      ebirdField.label = "eBird links in compact view";
-      ebirdField.selector = { boolean: {} };
-      if (this._hass) ebirdField.hass = this._hass;
-      ebirdField.value = !!this._config?.show_ebird;
-      ebirdField.addEventListener("value-changed", (e) => this._fire({ show_ebird: e.detail.value }));
-      this._ebirdField = ebirdField;
+    // Wikipedia description blurb in the detail view (default on). Fetched
+    // on demand from Wikipedia when a row is opened.
+    const descField = document.createElement("ha-selector");
+    descField.label = "Show description in detail view";
+    descField.selector = { boolean: {} };
+    if (this._hass) descField.hass = this._hass;
+    descField.value = this._config?.show_description !== false;
+    descField.addEventListener("value-changed", (e) => this._fire({ show_description: e.detail.value }));
+    this._descField = descField;
+    fields.push(descField);
 
-      const aabField = document.createElement("ha-selector");
-      aabField.label = "All About Birds links in compact view";
-      aabField.selector = { boolean: {} };
-      if (this._hass) aabField.hass = this._hass;
-      aabField.value = !!this._config?.show_allaboutbirds;
-      aabField.addEventListener("value-changed", (e) => this._fire({ show_allaboutbirds: e.detail.value }));
-      this._aabField = aabField;
-
-      const mlField = document.createElement("ha-selector");
-      mlField.label = "Macaulay Library links in compact view";
-      mlField.selector = { boolean: {} };
-      if (this._hass) mlField.hass = this._hass;
-      mlField.value = !!this._config?.show_macaulay;
-      mlField.addEventListener("value-changed", (e) => this._fire({ show_macaulay: e.detail.value }));
-      this._mlField = mlField;
-
-      // BirdWeather reference link — the one link the canonical Haikubox card
-      // omits (it has no BirdWeather URL). BirdWeather-only delta.
-      const bwField = document.createElement("ha-selector");
-      bwField.label = "BirdWeather links in compact view";
-      bwField.selector = { boolean: {} };
-      if (this._hass) bwField.hass = this._hass;
-      bwField.value = !!this._config?.show_birdweather;
-      bwField.addEventListener("value-changed", (e) => this._fire({ show_birdweather: e.detail.value }));
-      this._bwField = bwField;
-
-      const fields = [ebirdField, aabField, mlField, bwField];
-
-      // Confidence band in the expanded detail view (default on). Shows a
-      // low/medium/high chip alongside the count / last-heard metrics.
-      if (FEATURES.confidence) {
-        const confField = document.createElement("ha-selector");
-        confField.label = "Show confidence in detail view";
-        confField.selector = { boolean: {} };
-        if (this._hass) confField.hass = this._hass;
-        confField.value = this._config?.show_confidence !== false;
-        confField.addEventListener("value-changed", (e) => this._fire({ show_confidence: e.detail.value }));
-        this._confField = confField;
-        fields.push(confField);
-      }
-
-      // Wikipedia description blurb in the detail view (default on). Fetched
-      // on demand from Wikipedia when a row is opened.
-      const descField = document.createElement("ha-selector");
-      descField.label = "Show description in detail view";
-      descField.selector = { boolean: {} };
-      if (this._hass) descField.hass = this._hass;
-      descField.value = this._config?.show_description !== false;
-      descField.addEventListener("value-changed", (e) => this._fire({ show_description: e.detail.value }));
-      this._descField = descField;
-      fields.push(descField);
-
-      // Diel activity sparkline in the detail view (default on).
-      if (FEATURES.activity) {
-        const actField = document.createElement("ha-selector");
-        actField.label = "Show activity sparkline in detail view";
-        actField.selector = { boolean: {} };
-        if (this._hass) actField.hass = this._hass;
-        actField.value = this._config?.show_activity !== false;
-        actField.addEventListener("value-changed", (e) => this._fire({ show_activity: e.detail.value }));
-        this._actField = actField;
-        fields.push(actField);
-      }
-
-      // "Play the call" button in the detail view (default on). Plays the
-      // detection's recording in the browser.
-      const audioField = document.createElement("ha-selector");
-      audioField.label = "Show play-call button in detail view";
-      audioField.selector = { boolean: {} };
-      if (this._hass) audioField.hass = this._hass;
-      audioField.value = this._config?.show_audio !== false;
-      audioField.addEventListener("value-changed", (e) => this._fire({ show_audio: e.detail.value }));
-      this._audioField = audioField;
-      fields.push(audioField);
-
-      form.append(...fields);
+    // Diel activity sparkline in the detail view (default on).
+    if (FEATURES.activity) {
+      const actField = document.createElement("ha-selector");
+      actField.label = "Show activity sparkline in detail view";
+      actField.selector = { boolean: {} };
+      if (this._hass) actField.hass = this._hass;
+      actField.value = this._config?.show_activity !== false;
+      actField.addEventListener("value-changed", (e) => this._fire({ show_activity: e.detail.value }));
+      this._actField = actField;
+      fields.push(actField);
     }
+
+    // "Play the call" button in the detail view (default on). Plays the
+    // detection's recording in the browser.
+    const audioField = document.createElement("ha-selector");
+    audioField.label = "Show play-call button in detail view";
+    audioField.selector = { boolean: {} };
+    if (this._hass) audioField.hass = this._hass;
+    audioField.value = this._config?.show_audio !== false;
+    audioField.addEventListener("value-changed", (e) => this._fire({ show_audio: e.detail.value }));
+    this._audioField = audioField;
+    fields.push(audioField);
+
+    form.append(...fields);
 
     this.appendChild(form);
   }
@@ -371,6 +358,10 @@ class BirdWeatherBirdListCard extends HTMLElement {
     // `position` (1-based) + `detail_only` drive the single-bird detail popup
     // the bird card opens; ignored in normal list mode.
     this._config = { top: 10, row_size: "small", position: 1, ...config };
+    // A config change (e.g. in the card editor's live preview) arrives
+    // without a new hass, and `set hass` skips rendering until the entity
+    // updates, so render here.
+    if (this._hass) this._render();
   }
 
   set hass(hass) {
@@ -443,7 +434,6 @@ class BirdWeatherBirdListCard extends HTMLElement {
     if (label) label.textContent = playing ? "Playing…" : "Play call";
   }
   _updateTimes() {
-    if (!this.shadowRoot) return;
     this.shadowRoot.querySelectorAll("[data-last-seen]").forEach((el) => {
       el.textContent = this._relativeTime(el.dataset.lastSeen) ?? "";
     });
@@ -528,10 +518,10 @@ class BirdWeatherBirdListCard extends HTMLElement {
   // Fetch the description for whichever row is currently open (only the open
   // row's detail is visible, so we never fan out fetches across the whole list).
   _maybeLoadDescription() {
-    if (!this._openSpecies || this._config?.show_description === false) return;
-    const el = this.shadowRoot?.querySelector(".item.is-open .detail-desc-text");
+    if (!this._open || this._config?.show_description === false) return;
+    const el = this.shadowRoot.querySelector(".item.is-open .detail-desc-text");
     if (!el) return;
-    const item = this._items?.find((i) => i.species === this._openSpecies);
+    const item = this._items?.find((i) => i.species === this._open.species);
     if (item?.wikipedia_url) this._loadDescription(item.species, item.wikipedia_url, el);
   }
 
@@ -561,11 +551,21 @@ class BirdWeatherBirdListCard extends HTMLElement {
     return `${Math.floor(diff / 86400)}d ago`;
   }
 
+  // Whether a row is the open one (`_open`, which survives re-renders). Per-
+  // event sensors (last_detection) can list a species more than once, and
+  // there the detection time picks out the row. Elsewhere a species has one
+  // row whose last_seen moves on each poll, so the name alone keeps it open.
+  _isOpen(item) {
+    const open = this._open;
+    if (!open || item.species !== open.species) return false;
+    return !this._repeated?.has(item.species) || item.last_seen === open.last_seen;
+  }
+
   // One list row: a compact view + a detail view; `.is-open` swaps which shows
   // (CSS hides `.compact` when open). Shared by the ranked list and the
   // single-bird detail_only popup (which renders just this row, force-open).
   _itemHtml(item, i) {
-    const open = item.species === this._openSpecies;
+    const open = this._isOpen(item);
     const t = this._relativeTime(item.last_seen);
     return `
                 <div class="item${open ? " is-open" : ""}" data-idx="${i}" role="button" tabindex="0" aria-expanded="${open ? "true" : "false"}">
@@ -630,11 +630,16 @@ class BirdWeatherBirdListCard extends HTMLElement {
       const all = attrs.detections ?? [];
       const pos = Math.min(Math.max(1, this._config.position || 1), Math.max(all.length, 1));
       items = all[pos - 1] ? [all[pos - 1]] : [];
-      this._openSpecies = items[0] ? items[0].species : null;  // force-expanded
+      // force-expanded
+      this._open = items[0] ? { species: items[0].species, last_seen: items[0].last_seen } : null;
     } else {
       items = (attrs.detections ?? []).slice(0, this._config.top);
     }
     this._items = items;  // referenced by the row toggle handler
+    // Species listed more than once (per-event sensors), for _isOpen.
+    const counts = new Map();
+    for (const i of items) counts.set(i.species, (counts.get(i.species) ?? 0) + 1);
+    this._repeated = new Set([...counts].filter(([, n]) => n > 1).map(([sp]) => sp));
     // Fall back to the entity's friendly name when no title is set.
     // The stub config and editor write title:"" (not nullish), so a
     // plain `??` chain never reached the fallback for UI-created cards.
@@ -1080,7 +1085,7 @@ class BirdWeatherBirdListCard extends HTMLElement {
   // Single-open: opening one closes any other.
   _toggleItem(item) {
     const idx = item.dataset.idx;
-    const species = this._items?.[idx]?.species ?? null;
+    const record = this._items?.[idx];
     const opening = !item.classList.contains("is-open");
     this.shadowRoot.querySelectorAll(".item").forEach((el) => {
       el.classList.remove("is-open");
@@ -1090,9 +1095,9 @@ class BirdWeatherBirdListCard extends HTMLElement {
       item.classList.add("is-open");
       item.setAttribute("aria-expanded", "true");
     }
-    // Remember the open species so it survives the next poll re-render —
-    // the list re-orders, so track species not index.
-    this._openSpecies = opening ? species : null;
+    // Remember the open row so it survives the next poll re-render. The list
+    // re-orders, so track the record, not the index (see _isOpen).
+    this._open = opening && record ? { species: record.species, last_seen: record.last_seen } : null;
     if (opening) this._maybeLoadDescription();
   }
 

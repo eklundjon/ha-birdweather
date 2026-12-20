@@ -61,7 +61,7 @@ The tests in `tests/` are roughly one file per module:
 - `test_card_resources.py`: keeping the cards' dashboard resources current
 - `test_legacy_card_loader.py`: removing the card loader that 0.6.0 and 0.7.0 installed
 
-The cards also have JavaScript tests in `tests/js/`: defining their elements again when Home Assistant's scoped registry polyfill replaces the registry, the guards against loading twice, and card-picker suggestions. They use Node's built-in test runner (Node 22 or newer) and have no dependencies, so there's nothing to install:
+The cards also have JavaScript tests in `tests/js/`: defining their elements again when Home Assistant's scoped registry polyfill replaces the registry, the guards against loading twice, card-picker suggestions, and what the cards render. The render tests give each card a stub shadow root that only records its `innerHTML`, so they check the HTML, not layout or event wiring. They use Node's built-in test runner (Node 22 or newer) and have no dependencies, so there's nothing to install:
 
 ```bash
 node --test "tests/js/*.test.mjs"
@@ -143,7 +143,7 @@ None of these replace the tests. The tests check specific behavior. The smoke te
 
 The two cards in `custom_components/birdweather/www/` are generated from the Haikubox integration's cards by `scripts/sync-cards.sh`, which swaps the brand names and flips a few feature switches. Don't edit them by hand except for the bits the script tells you to re-apply. See the comment at the top of each card and [cards.md](cards.md).
 
-`card_resources.py`, `legacy_card_loader.py` and their tests, and `tests/js/cards.test.mjs` are copied from Haikubox by hand, with only the names (and release numbers) changed, rather than generated. Keep them in step with the Haikubox originals.
+`card_resources.py`, `legacy_card_loader.py` and their tests, `tests/js/cards.test.mjs` and `tests/js/render.test.mjs` are copied from Haikubox by hand, with only the names (and release numbers) changed, rather than generated. Keep them in step with the Haikubox originals. The one addition is the last test in `render.test.mjs`, which checks the BirdWeather link that `sync-cards.sh` doesn't carry.
 
 ## Pull requests
 
