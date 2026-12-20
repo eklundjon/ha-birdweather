@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_STATION_ID, CONF_STATION_NAME, CONF_STATION_TOKEN
@@ -24,6 +25,23 @@ TO_REDACT = {
 }
 
 
+def _redact_station_id(value: Any, pattern: re.Pattern[str]) -> Any:
+    """Replace the station id embedded in URLs inside coordinator data.
+
+    Soundscape audio URLs carry it twice
+    (media.birdweather.com/soundscapes/<id>/<id>-<date>-<time>.flac). Only
+    URLs are scrubbed: the id is a short number, so in other strings it would
+    hit dates and counts (a station 2026 against "2026-12-20").
+    """
+    if isinstance(value, str):
+        return pattern.sub(REDACTED, value) if "://" in value else value
+    if isinstance(value, dict):
+        return {k: _redact_station_id(v, pattern) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_station_id(v, pattern) for v in value]
+    return value
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: BirdWeatherConfigEntry
 ) -> dict[str, Any]:
@@ -32,6 +50,14 @@ async def async_get_config_entry_diagnostics(
     if coordinator is None:
         return {"entry": entry_data, "coordinator": None, "data": None}
     fetched = coordinator.baseline_fetched_date
+    station_id = str(entry.data.get(CONF_STATION_ID) or "")
+    data = (
+        _redact_station_id(
+            coordinator.data, re.compile(rf"(?<!\d){re.escape(station_id)}(?!\d)")
+        )
+        if station_id
+        else coordinator.data
+    )
 
     return {
         "entry": entry_data,
@@ -45,5 +71,5 @@ async def async_get_config_entry_diagnostics(
             "realtime_enabled": coordinator.realtime_enabled,
             "realtime_connected": coordinator.realtime_connected,
         },
-        "data": coordinator.data,
+        "data": data,
     }

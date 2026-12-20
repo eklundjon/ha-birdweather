@@ -93,3 +93,36 @@ async def test_diagnostics_available_when_setup_has_not_completed(hass: HomeAssi
     assert diag["data"] is None
     assert STATION_ID not in json.dumps(diag, default=str)
     assert diag["entry"]["title"] == "**REDACTED**"
+
+
+async def test_diagnostics_scrubs_station_id_from_urls(hass: HomeAssistant) -> None:
+    # With audio on, every audio_url is a soundscape URL that names the station
+    # twice. Only URLs are scrubbed, and only the whole id: a longer number in
+    # a URL and the same digits outside a URL stay intact.
+    coord = _coordinator(hass, options={"audio_enabled": True})
+    soundscape = (
+        f"https://media.birdweather.com/soundscapes/{STATION_ID}/"
+        f"{STATION_ID}-20261220-162703.flac"
+    )
+    image = f"https://media.birdweather.com/species/{STATION_ID}6/Wren.jpg"
+    coord.data = {
+        "last_detection": {
+            "count": int(STATION_ID),
+            "detections": [
+                {"audio_url": soundscape, "image_url": image, "label": STATION_ID}
+            ],
+        }
+    }
+
+    diag = await async_get_config_entry_diagnostics(hass, coord.config_entry)
+
+    row = diag["data"]["last_detection"]["detections"][0]
+    assert row["audio_url"] == (
+        "https://media.birdweather.com/soundscapes/**REDACTED**/"
+        "**REDACTED**-20261220-162703.flac"
+    )
+    assert row["image_url"] == image
+    assert row["label"] == STATION_ID
+    assert diag["data"]["last_detection"]["count"] == int(STATION_ID)
+    # The coordinator's own data is untouched.
+    assert coord.data["last_detection"]["detections"][0]["audio_url"] == soundscape
