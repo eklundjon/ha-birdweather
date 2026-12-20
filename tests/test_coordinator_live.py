@@ -58,9 +58,9 @@ def _node(det_id, cn="American Robin", sp="amerob", minutes_ago=1, cls="avian", 
     }
 
 
-def _wired(**kwargs):
+def _wired(hass: HomeAssistant, **kwargs):
     """A coordinator whose refresh requests are recorded rather than run."""
-    c = make_coordinator(hass="hass", **kwargs)
+    c = make_coordinator(hass, **kwargs)
     c.config_entry.async_create_task = MagicMock()
     c.async_request_refresh = MagicMock(return_value="refresh-coroutine")
     return c
@@ -69,8 +69,8 @@ def _wired(**kwargs):
 # ---- _on_live_detection ----------------------------------------------------- #
 
 
-def test_a_pushed_detection_is_merged_into_the_window_and_requests_a_refresh() -> None:
-    c = _wired()
+async def test_a_pushed_detection_is_merged_into_the_window_and_requests_a_refresh(hass: HomeAssistant) -> None:
+    c = _wired(hass)
     c._on_live_detection(_node("1"))
 
     assert list(c._pushed_ids) == ["1"]
@@ -78,47 +78,47 @@ def test_a_pushed_detection_is_merged_into_the_window_and_requests_a_refresh() -
     assert c._detection_window[0]["cn"] == "American Robin"
     assert "1" in c._known_ids
     c.config_entry.async_create_task.assert_called_once()
-    assert c.config_entry.async_create_task.call_args.args[:2] == ("hass", "refresh-coroutine")
+    assert c.config_entry.async_create_task.call_args.args[:2] == (hass, "refresh-coroutine")
 
 
-def test_a_repeated_push_is_ignored() -> None:
-    c = _wired()
+async def test_a_repeated_push_is_ignored(hass: HomeAssistant) -> None:
+    c = _wired(hass)
     c._on_live_detection(_node("1"))
     c._on_live_detection(_node("1"))
     assert c.config_entry.async_create_task.call_count == 1
 
 
-def test_a_push_the_poll_already_delivered_is_ignored() -> None:
-    c = _wired(_known_ids=OrderedDict({"1": None}))
+async def test_a_push_the_poll_already_delivered_is_ignored(hass: HomeAssistant) -> None:
+    c = _wired(hass, _known_ids=OrderedDict({"1": None}))
     c._on_live_detection(_node("1"))
     assert list(c._pushed_ids) == []
     assert c._detection_window is None
     c.config_entry.async_create_task.assert_not_called()
 
 
-def test_a_push_without_an_id_is_ignored() -> None:
-    c = _wired()
+async def test_a_push_without_an_id_is_ignored(hass: HomeAssistant) -> None:
+    c = _wired(hass)
     c._on_live_detection(_node(None))
     assert list(c._pushed_ids) == []
     c.config_entry.async_create_task.assert_not_called()
 
 
-def test_a_bat_is_ignored_without_bat_support_and_kept_with_it() -> None:
-    off = _wired(_bat_support=False)
+async def test_a_bat_is_ignored_without_bat_support_and_kept_with_it(hass: HomeAssistant) -> None:
+    off = _wired(hass, _bat_support=False)
     off._on_live_detection(_node("1", cn="Little Brown Bat", sp="", cls="bat"))
     assert list(off._pushed_ids) == []
     assert off._bat_window == []
     off.config_entry.async_create_task.assert_not_called()
 
-    on = _wired(_bat_support=True)
+    on = _wired(hass, _bat_support=True)
     on._on_live_detection(_node("1", cn="Little Brown Bat", sp="", cls="bat"))
     assert list(on._pushed_ids) == ["1"]
     assert on._bat_window[0]["classification"] == "bat"
     on.config_entry.async_create_task.assert_called_once()
 
 
-def test_held_detections_and_remembered_ids_are_bounded() -> None:
-    c = _wired()
+async def test_held_detections_and_remembered_ids_are_bounded(hass: HomeAssistant) -> None:
+    c = _wired(hass)
     for n in range(LIVE_DETECTION_LIMIT + 5):
         c._on_live_detection(_node(str(n)))
     assert len(c._pushed_ids) == LIVE_DETECTION_LIMIT
@@ -134,8 +134,8 @@ def test_held_detections_and_remembered_ids_are_bounded() -> None:
 # ---- _reconcile_window & cached windows ------------------------------------ #
 
 
-def test_a_pushed_detection_newer_than_the_feed_fills_the_lag() -> None:
-    c = make_coordinator()
+async def test_a_pushed_detection_newer_than_the_feed_fills_the_lag(hass: HomeAssistant) -> None:
+    c = make_coordinator(hass)
     c._add_pushed_detection(_raw("9", minutes_ago=1))
     window = c._reconcile_window(
         [_raw("1", minutes_ago=5), _raw("2", minutes_ago=9)],
@@ -150,16 +150,16 @@ def test_a_pushed_detection_newer_than_the_feed_fills_the_lag() -> None:
     assert {"1", "2"} <= set(c._known_ids)
 
 
-def test_the_cached_window_copy_is_independent_of_the_stored_one() -> None:
-    c = make_coordinator()
+async def test_the_cached_window_copy_is_independent_of_the_stored_one(hass: HomeAssistant) -> None:
+    c = make_coordinator(hass)
     c._add_pushed_detection(_raw("9", minutes_ago=1))
     birds = c._cached_bird_window(datetime.now(UTC))
     birds["detections"][0]["audio"] = "changed"
     assert c._detection_window[0]["audio"] is None
 
 
-def test_a_detection_the_poll_now_lists_is_confirmed_and_not_duplicated() -> None:
-    c = make_coordinator()
+async def test_a_detection_the_poll_now_lists_is_confirmed_and_not_duplicated(hass: HomeAssistant) -> None:
+    c = make_coordinator(hass)
     c._add_pushed_detection(_raw("9", minutes_ago=1))
     window = c._reconcile_window(
         [_raw("9", minutes_ago=1), _raw("1", minutes_ago=5)],
@@ -172,9 +172,9 @@ def test_a_detection_the_poll_now_lists_is_confirmed_and_not_duplicated() -> Non
     assert list(c._pushed_ids) == []
 
 
-def test_a_detection_the_feed_has_moved_past_is_dropped() -> None:
+async def test_a_detection_the_feed_has_moved_past_is_dropped(hass: HomeAssistant) -> None:
     """The feed holds something newer but not this: it will never list it."""
-    c = make_coordinator()
+    c = make_coordinator(hass)
     c._add_pushed_detection(_raw("9", minutes_ago=3))
     window = c._reconcile_window(
         [_raw("1", minutes_ago=1)],
@@ -187,8 +187,8 @@ def test_a_detection_the_feed_has_moved_past_is_dropped() -> None:
     assert list(c._pushed_ids) == []
 
 
-def test_a_stale_or_undated_pushed_detection_is_dropped() -> None:
-    c = make_coordinator()
+async def test_a_stale_or_undated_pushed_detection_is_dropped(hass: HomeAssistant) -> None:
+    c = make_coordinator(hass)
     c._add_pushed_detection(_raw("old", minutes_ago=24 * 60 + 5))
     c._add_pushed_detection({**_raw("undated"), "dt": None})
     window = c._reconcile_window(
@@ -202,8 +202,8 @@ def test_a_stale_or_undated_pushed_detection_is_dropped() -> None:
     assert list(c._pushed_ids) == []
 
 
-def test_bats_merge_into_bat_window_and_birds_into_bird_window() -> None:
-    c = make_coordinator(_bat_support=True)
+async def test_bats_merge_into_bat_window_and_birds_into_bird_window(hass: HomeAssistant) -> None:
+    c = make_coordinator(hass, _bat_support=True)
     c._add_pushed_detection(_raw("b", cn="Little Brown Bat", sp="", minutes_ago=1, cls="bat"))
     c._add_pushed_detection(_raw("r", minutes_ago=2))
     now = datetime.now(UTC)
@@ -211,8 +211,8 @@ def test_bats_merge_into_bat_window_and_birds_into_bird_window() -> None:
     assert [d["id"] for d in c._cached_bat_window(now)["detections"]] == ["b"]
 
 
-def test_a_held_bat_is_dropped_once_bat_support_is_off() -> None:
-    c = make_coordinator(_bat_support=True)
+async def test_a_held_bat_is_dropped_once_bat_support_is_off(hass: HomeAssistant) -> None:
+    c = make_coordinator(hass, _bat_support=True)
     c._add_pushed_detection(_raw("b", minutes_ago=1, cls="bat"))
     c._bat_support = False
     bats = c._cached_bat_window(datetime.now(UTC))
@@ -220,8 +220,8 @@ def test_a_held_bat_is_dropped_once_bat_support_is_off() -> None:
     assert list(c._pushed_ids) == []
 
 
-def test_an_unmerged_feed_keeps_the_apis_order() -> None:
-    c = make_coordinator()
+async def test_an_unmerged_feed_keeps_the_apis_order(hass: HomeAssistant) -> None:
+    c = make_coordinator(hass)
     feed = [_raw("2", minutes_ago=2), _raw("1", minutes_ago=1)]  # deliberately not sorted
     window = c._reconcile_window(
         feed, None, overlapped=False, now=datetime.now(UTC), bat=False
@@ -443,9 +443,10 @@ async def test_a_failed_reconnect_catchup_is_cleared_by_the_attempt(
 # ---- the poll with live detections ------------------------------------------ #
 
 
-async def test_poll_shows_a_pushed_detection_the_api_has_not_listed_yet() -> None:
+async def test_poll_shows_a_pushed_detection_the_api_has_not_listed_yet(hass: HomeAssistant) -> None:
     polled = {"detections": [_raw("1", minutes_ago=30)]}
     c = make_coordinator(
+        hass,
         client=make_client(baseline=_BASELINE, detections=polled),
         options={CONF_REALTIME_ENABLED: True},
     )
@@ -460,10 +461,10 @@ async def test_poll_shows_a_pushed_detection_the_api_has_not_listed_yet() -> Non
     assert "9" in c._pushed_ids
 
 
-async def test_poll_does_not_double_count_once_the_api_lists_it() -> None:
+async def test_poll_does_not_double_count_once_the_api_lists_it(hass: HomeAssistant) -> None:
     owl = _raw("9", cn="Barred Owl", sp="brdowl", minutes_ago=1)
     client = make_client(baseline=_BASELINE, detections={"detections": [_raw("1", minutes_ago=30)]})
-    c = make_coordinator(client=client, options={CONF_REALTIME_ENABLED: True})
+    c = make_coordinator(hass, client=client, options={CONF_REALTIME_ENABLED: True})
     c._add_pushed_detection(dict(owl))
     await c._async_update_data()
 
@@ -480,8 +481,9 @@ async def test_poll_does_not_double_count_once_the_api_lists_it() -> None:
     assert owls[0]["count"] == 1
 
 
-async def test_a_pushed_detection_honours_the_feed_confidence_filter() -> None:
+async def test_a_pushed_detection_honours_the_feed_confidence_filter(hass: HomeAssistant) -> None:
     c = make_coordinator(
+        hass,
         client=make_client(baseline=_BASELINE, detections={"detections": []}),
         options={CONF_REALTIME_ENABLED: True, "feed_min_confidence": 95},
     )
@@ -516,8 +518,8 @@ async def test_a_pushed_new_species_fires_its_event(hass: HomeAssistant) -> None
 # ---- reconnect catch-up ----------------------------------------------------- #
 
 
-def test_a_reconnect_marks_catchup_pending_and_requests_one_refresh() -> None:
-    c = _wired()
+async def test_a_reconnect_marks_catchup_pending_and_requests_one_refresh(hass: HomeAssistant) -> None:
+    c = _wired(hass)
     c._on_realtime_connection(True)            # first connection: nothing to catch up on
     assert c._catchup_pending is False
     c.config_entry.async_create_task.assert_not_called()

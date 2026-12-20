@@ -69,11 +69,11 @@ node --test "tests/js/*.test.mjs"
 
 ### How the tests build a coordinator
 
-The coordinator's `__init__` sets up an aiohttp session, the GraphQL client, eight `Store` objects and the `DataUpdateCoordinator` base. Most tests don't need all of that, so two helpers keep them light:
+Tests build the coordinator with its real `__init__`, so a test coordinator has every attribute a real one does. An earlier helper skipped `__init__` and set attributes by hand, and every new attribute had to be added there too; when one was missed, tests and the smoke script broke far from the cause.
 
-- **`tests/coordinator_helpers.py`**: `make_coordinator(hass=None, ...)` builds a `BirdWeatherCoordinator` with `__new__` (skipping `__init__`) and sets only what the code under test uses, with fakes that always behave the same (`FakeStore`) and a stubbed client. `make_client(...)` returns an `AsyncMock` client with canned answers for each poll query (baseline, detections, overview, time of day, sensors), so a whole `_async_update_data` runs without the network.
+- **`tests/coordinator_helpers.py`**: `make_coordinator(hass, ...)` adds a `MockConfigEntry` (station `12345`, bat support off, plus any `data` and `options` given) and builds a `BirdWeatherCoordinator` from it. If a test already added an entry under `ENTRY_ID` to register the device, it uses that one. The `Store` objects are real, and the `hass` fixture mocks storage, so saves land in `hass_storage`, and a second coordinator built on the same `hass` loads them with `await c._load_stores()` (a restart). Only the client is swapped: `make_client(...)` returns an `AsyncMock` client with canned answers for each poll query (baseline, detections, overview, time of day, sensors), so a whole `_async_update_data` runs without the network. To change options mid-test, use `hass.config_entries.async_update_entry`; a real entry doesn't allow assigning them.
 - **`tests/conftest.py`**: turns on `enable_custom_integrations` for every test so HA will load the integration (pytest-homeassistant does that anyway, PHACC doesn't), has a `no_live_socket` fixture that stops setting up an entry from opening a real WebSocket to BirdWeather (tests that start the socket mark themselves `live_socket` and bring their own stand-in), and has a `bypass_frontend_setup` fixture that stubs out `frontend`. The integration depends on `frontend` to register its cards, but the real frontend needs the large `home-assistant-frontend` package, which neither test package includes, and the tests don't touch the UI anyway. Its `hass_config_dir` gives each test an empty config directory under pytest's `tmp_path`, so files the tests write don't end up in `tests/testing_config` in the repo. PHACC has no such fixture, so in the minimum job the tests share one directory inside that package, and a test that writes files has to cope with what an earlier test left there.
-- **`tests/ha_compat.py`**: what differs between the two test packages and the Home Assistant versions they pin. Tests import `MockConfigEntry` from here, not from either package, and the Lovelace tests get their YAML-resources config here (`mode: yaml` before 2026.12, `resource_mode: yaml` from then on).
+- **`tests/ha_compat.py`**: what differs between the two test packages and the Home Assistant versions they pin. Tests import `MockConfigEntry` (and the smoke script `async_test_home_assistant` and `mock_storage`) from here, not from either package, and the Lovelace tests get their YAML-resources config here (`mode: yaml` before 2026.12, `resource_mode: yaml` from then on).
 
 The HTTP side is tested directly against `BirdWeatherClient`, in `test_client.py` and `test_client_fetch.py`, with a small fake session that returns canned GraphQL answers, rather than by mocking aiohttp deep inside the coordinator.
 
@@ -124,7 +124,7 @@ The minimum is a few points under the current coverage (about 95%), so a small c
 
 ## The smoke tests
 
-`scripts/coordinator_smoke.py` runs the real `BirdWeatherCoordinator._async_update_data` against the live BirdWeather API, with the `Store`s and `hass` faked, and prints a summary of the result:
+`scripts/coordinator_smoke.py` builds the real `BirdWeatherCoordinator`, runs its startup (`_async_setup`) and one poll against the live BirdWeather API, and prints a summary of the result. It runs on a test Home Assistant from the HA test package with storage mocked, so nothing is written:
 
 ```bash
 .venv-test/bin/python scripts/coordinator_smoke.py [station_id]

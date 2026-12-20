@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
-from types import SimpleNamespace
+from datetime import date
+from zoneinfo import ZoneInfo
 
 from homeassistant.core import HomeAssistant
 
 from custom_components.birdweather.const import (
+    CONF_REALTIME_ENABLED,
     CONF_STATION_ID,
     CONF_STATION_NAME,
     DOMAIN,
@@ -17,33 +18,31 @@ from custom_components.birdweather.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 
+from .coordinator_helpers import STATION_ID, make_coordinator
 from .ha_compat import MockConfigEntry
 
-STATION_ID = "12345"
+
+def _coordinator(hass: HomeAssistant, options: dict | None = None):
+    """A real coordinator on an entry whose title holds the station name."""
+    coord = make_coordinator(
+        hass, data={CONF_STATION_NAME: "Backyard"}, options=options or {}
+    )
+    hass.config_entries.async_update_entry(coord.config_entry, title="Backyard")
+    coord.config_entry.runtime_data = coord
+    return coord
 
 
 async def test_diagnostics_redacts_station_identity(hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id=STATION_ID,
-        title="Backyard",
-        data={CONF_STATION_ID: STATION_ID, CONF_STATION_NAME: "Backyard"},
-        options={"audio_enabled": True},
+    coord = _coordinator(
+        hass, options={"audio_enabled": True, CONF_REALTIME_ENABLED: True}
     )
-    entry.add_to_hass(hass)
-    entry.runtime_data = SimpleNamespace(
-        last_update_success=True,
-        update_interval=timedelta(minutes=10),
-        baseline_species_count=42,
-        baseline_fetched_date=date(2026, 6, 15),
-        lifetime_species_count=87,
-        station_timezone="Europe/Berlin",
-        realtime_enabled=True,
-        realtime_connected=False,
-        data={"recent_detections": []},
-    )
+    coord._baseline_species_count = 42
+    coord._baseline_fetched_date = date(2026, 6, 15)
+    coord._seen_species = {f"Bird {n}": "2026-01-01" for n in range(87)}
+    coord._station_tz = ZoneInfo("Europe/Berlin")
+    coord.data = {"recent_detections": []}
 
-    diag = await async_get_config_entry_diagnostics(hass, entry)
+    diag = await async_get_config_entry_diagnostics(hass, coord.config_entry)
 
     # The station id must not survive anywhere in the dump.
     assert STATION_ID not in json.dumps(diag, default=str)
@@ -53,43 +52,30 @@ async def test_diagnostics_redacts_station_identity(hass: HomeAssistant) -> None
     assert e["unique_id"] == "**REDACTED**"
     assert e["title"] == "**REDACTED**"
     # Non-sensitive options pass through.
-    assert e["options"] == {"audio_enabled": True}
+    assert e["options"] == {"audio_enabled": True, CONF_REALTIME_ENABLED: True}
 
     # Coordinator summary + data are included.
-    coord = diag["coordinator"]
-    assert coord["last_update_success"] is True
-    assert coord["baseline_species_count"] == 42
-    assert coord["baseline_fetched_date"] == "2026-06-15"
-    assert coord["lifetime_species_count"] == 87
-    assert coord["station_timezone"] == "Europe/Berlin"
-    assert coord["realtime_enabled"] is True
-    assert coord["realtime_connected"] is False
+    summary = diag["coordinator"]
+    assert summary["last_update_success"] is True
+    assert summary["update_interval"] == "0:10:00"
+    assert summary["baseline_species_count"] == 42
+    assert summary["baseline_fetched_date"] == "2026-06-15"
+    assert summary["lifetime_species_count"] == 87
+    assert summary["station_timezone"] == "Europe/Berlin"
+    assert summary["realtime_enabled"] is True
+    assert summary["realtime_connected"] is False
     assert diag["data"] == {"recent_detections": []}
 
 
 async def test_diagnostics_handles_unfetched_baseline(hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id=STATION_ID,
-        title="Backyard",
-        data={CONF_STATION_ID: STATION_ID, CONF_STATION_NAME: "Backyard"},
-    )
-    entry.add_to_hass(hass)
-    entry.runtime_data = SimpleNamespace(
-        last_update_success=False,
-        update_interval=timedelta(minutes=10),
-        baseline_species_count=0,
-        baseline_fetched_date=None,
-        lifetime_species_count=0,
-        station_timezone=None,
-        realtime_enabled=False,
-        realtime_connected=False,
-        data=None,
-    )
+    coord = _coordinator(hass)
+    coord.last_update_success = False
 
-    diag = await async_get_config_entry_diagnostics(hass, entry)
+    diag = await async_get_config_entry_diagnostics(hass, coord.config_entry)
     assert diag["coordinator"]["baseline_fetched_date"] is None
     assert diag["coordinator"]["station_timezone"] is None
+    assert diag["coordinator"]["realtime_enabled"] is False
+    assert diag["data"] is None
 
 
 async def test_diagnostics_available_when_setup_has_not_completed(hass: HomeAssistant) -> None:

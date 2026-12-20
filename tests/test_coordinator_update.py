@@ -8,10 +8,12 @@ records, and the new-species bootstrap.
 from __future__ import annotations
 
 import inspect
+import json
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from pathlib import Path
 
 import pytest
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -23,13 +25,22 @@ from custom_components.birdweather.const import (
     CONF_STATION_ID,
     DOMAIN,
 )
-from custom_components.birdweather.coordinator import (
-    _UPDATE_FAILED_TAKES_RETRY_AFTER,
-    BirdWeatherCoordinator,
-)
+from custom_components.birdweather.coordinator import BirdWeatherCoordinator
 
 from .coordinator_helpers import make_client, make_coordinator
 from .ha_compat import MockConfigEntry
+
+_EXCEPTIONS = json.loads(
+    (Path(__file__).parents[1] / "custom_components/birdweather/strings.json").read_text()
+)["exceptions"]
+
+
+def _assert_failed_with(err: Exception, key: str, **placeholders: str) -> None:
+    """The error carries `key`, which strings.json translates, and these
+    placeholders. Checked instead of the English message, which can change."""
+    assert err.translation_key == key
+    assert key in _EXCEPTIONS
+    assert (err.translation_placeholders or {}) == placeholders
 
 
 def _iso(minutes_ago: int) -> str:
@@ -62,9 +73,9 @@ def _detections() -> dict:
     ]}
 
 
-async def test_poll_produces_full_sensor_dict() -> None:
+async def test_poll_produces_full_sensor_dict(hass: HomeAssistant) -> None:
     client = make_client(baseline=_BASELINE, detections=_detections())
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
 
     # All the sensor keys the platform expects are present.
@@ -78,9 +89,9 @@ async def test_poll_produces_full_sensor_dict() -> None:
         assert key in data
 
 
-async def test_recent_vs_daily_windowing() -> None:
+async def test_recent_vs_daily_windowing(hass: HomeAssistant) -> None:
     client = make_client(baseline=_BASELINE, detections=_detections())
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
 
     # 1-hour recent window excludes the 5h-old owl; 24h window includes it.
@@ -90,9 +101,9 @@ async def test_recent_vs_daily_windowing() -> None:
     assert "Barred Owl" in daily
 
 
-async def test_rarity_scores_applied_from_baseline() -> None:
+async def test_rarity_scores_applied_from_baseline(hass: HomeAssistant) -> None:
     client = make_client(baseline=_BASELINE, detections=_detections())
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
 
     by_species = {d["species"]: d for d in data["detections_24h"]}
@@ -101,18 +112,18 @@ async def test_rarity_scores_applied_from_baseline() -> None:
     assert by_species["Barred Owl"]["rarity_score"] == 1.0
 
 
-async def test_last_detection_is_most_recent() -> None:
+async def test_last_detection_is_most_recent(hass: HomeAssistant) -> None:
     client = make_client(baseline=_BASELINE, detections=_detections())
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
     # Newest recent detection is the 30-min-old robin.
     assert data["last_detection"]["species"] == "American Robin"
 
 
-async def test_last_detection_persists_when_feed_empties() -> None:
+async def test_last_detection_persists_when_feed_empties(hass: HomeAssistant) -> None:
     """#62: last_detection is backed by a persisted buffer, so it survives an
     outage (empty feed) instead of draining; notable drains with its window."""
-    coord = make_coordinator(client=make_client(baseline=_BASELINE, detections=_detections()))
+    coord = make_coordinator(hass, client=make_client(baseline=_BASELINE, detections=_detections()))
     data = await coord._async_update_data()
     assert data["last_detection"]["species"] == "American Robin"
     assert data["notable_detection"] is not None
@@ -128,9 +139,9 @@ async def test_last_detection_persists_when_feed_empties() -> None:
     assert data["notable_detections"] == []
 
 
-async def test_event_buffer_dedups_and_persists_across_polls() -> None:
+async def test_event_buffer_dedups_and_persists_across_polls(hass: HomeAssistant) -> None:
     dets = _detections()  # one dict, identical timestamps across both polls
-    coord = make_coordinator(client=make_client(baseline=_BASELINE, detections=dets))
+    coord = make_coordinator(hass, client=make_client(baseline=_BASELINE, detections=dets))
     await coord._async_update_data()
     first = len(coord._event_buffer)
     assert first == 3  # robin, cardinal, owl (one event each)
@@ -141,16 +152,16 @@ async def test_event_buffer_dedups_and_persists_across_polls() -> None:
     assert len(coord._event_buffer) == first
 
 
-async def test_seen_species_bootstrap_from_daily_window() -> None:
+async def test_seen_species_bootstrap_from_daily_window(hass: HomeAssistant) -> None:
     client = make_client(baseline=_BASELINE, detections=_detections())
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
     # Fresh install seeds _seen_species from the full 24h window (all three).
     assert set(coord._seen_species) == {"American Robin", "Northern Cardinal", "Barred Owl"}
     assert data["lifetime_species_count"] == 3
 
 
-async def test_overview_fields_surfaced() -> None:
+async def test_overview_fields_surfaced(hass: HomeAssistant) -> None:
     overview = {
         "today_total": 142,
         "typical_daily": 88,
@@ -160,7 +171,7 @@ async def test_overview_fields_surfaced() -> None:
         "today_top": [],
     }
     client = make_client(baseline=_BASELINE, detections=_detections(), overview=overview)
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
     assert data["today_total"] == 142
     assert data["typical_daily_count"] == 88
@@ -170,9 +181,9 @@ async def test_overview_fields_surfaced() -> None:
     assert data["lifetime_species_count"] == 57
 
 
-async def test_new_station_without_detections_loads() -> None:
+async def test_new_station_without_detections_loads(hass: HomeAssistant) -> None:
     client = make_client(baseline=[], detections={"detections": []})
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
 
     assert data["recent_detections"] == []
@@ -182,9 +193,9 @@ async def test_new_station_without_detections_loads() -> None:
     assert coord.baseline_fetched_date == datetime.now(dt_util.get_default_time_zone()).date()
 
 
-async def test_empty_baseline_does_not_hide_incoming_detections() -> None:
+async def test_empty_baseline_does_not_hide_incoming_detections(hass: HomeAssistant) -> None:
     client = make_client(baseline=[], detections=_detections())
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
 
     assert data["last_detection"]["species"] == "American Robin"
@@ -192,14 +203,14 @@ async def test_empty_baseline_does_not_hide_incoming_detections() -> None:
     assert data["yearly_top_species"] == []
 
 
-@pytest.mark.usefixtures("exception_translations")
-async def test_failed_initial_baseline_retries_and_recovers() -> None:
+async def test_failed_initial_baseline_retries_and_recovers(hass: HomeAssistant) -> None:
     client = make_client(baseline=[], detections={"detections": []})
     client.get_baseline_count.side_effect = BirdWeatherError("unavailable")
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
 
-    with pytest.raises(UpdateFailed, match="Rarity baseline not yet available"):
+    with pytest.raises(UpdateFailed) as excinfo:
         await coord._async_update_data()
+    _assert_failed_with(excinfo.value, "no_baseline")
     assert coord.baseline_fetched_date is None
 
     client.get_baseline_count.side_effect = None
@@ -209,9 +220,9 @@ async def test_failed_initial_baseline_retries_and_recovers() -> None:
 
 
 @pytest.mark.parametrize("baseline", [[], _BASELINE])
-async def test_failed_baseline_refresh_preserves_cached_data(baseline) -> None:
+async def test_failed_baseline_refresh_preserves_cached_data(hass: HomeAssistant, baseline) -> None:
     client = make_client(baseline=baseline, detections=_detections())
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     before = await coord._async_update_data()
     yesterday = datetime.now(dt_util.get_default_time_zone()).date() - timedelta(days=1)
     coord._baseline_fetched_date = yesterday
@@ -223,112 +234,117 @@ async def test_failed_baseline_refresh_preserves_cached_data(baseline) -> None:
     assert coord.baseline_fetched_date == yesterday
 
 
-@pytest.mark.usefixtures("exception_translations")
-async def test_empty_baseline_does_not_mask_detection_feed_failure() -> None:
+async def test_empty_baseline_does_not_mask_detection_feed_failure(hass: HomeAssistant) -> None:
     client = make_client(baseline=[])
     client.get_raw_detections.side_effect = BirdWeatherError("unavailable")
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
 
-    with pytest.raises(
-        UpdateFailed, match="^Error communicating with BirdWeather API: unavailable$"
-    ):
+    with pytest.raises(UpdateFailed) as excinfo:
         await coord._async_update_data()
+    _assert_failed_with(excinfo.value, "cannot_connect", error="unavailable")
 
 
-@pytest.mark.usefixtures("exception_translations")
 @pytest.mark.parametrize("cached_baseline", [[], None, {"invalid": "cache"}])
-async def test_empty_baseline_cache_survives_restart_during_outage(hass, cached_baseline) -> None:
+async def test_empty_baseline_cache_survives_restart_during_outage(
+    hass: HomeAssistant, hass_storage, cached_baseline
+) -> None:
+    if cached_baseline is not None:
+        hass_storage["birdweather.12345.yearly"] = {"version": 1, "data": cached_baseline}
     client = make_client()
     client.get_baseline_count.side_effect = BirdWeatherError("unavailable")
-    coord = make_coordinator(hass=hass, client=client)
-    coord._yearly_store.async_load = AsyncMock(return_value=cached_baseline)
+    coord = make_coordinator(hass, client=client)
     await coord._load_stores()
 
     if cached_baseline == []:
         data = await coord._async_update_data()
         assert data["yearly_top_species"] == []
     else:
-        with pytest.raises(UpdateFailed, match="Rarity baseline not yet available"):
+        with pytest.raises(UpdateFailed) as excinfo:
             await coord._async_update_data()
+        _assert_failed_with(excinfo.value, "no_baseline")
 
 
-async def test_feed_confidence_filter_drops_low_events() -> None:
+async def test_feed_confidence_filter_drops_low_events(hass: HomeAssistant) -> None:
     dets = {"detections": [
         _raw(cn="American Robin", sp="amerob", minutes_ago=20, confidence=0.95),
         _raw(cn="Barred Owl", sp="brdowl", minutes_ago=25, confidence=0.30),
     ]}
     client = make_client(baseline=_BASELINE, detections=dets)
-    coord = make_coordinator(client=client, options={CONF_FEED_MIN_CONFIDENCE: 50})
+    coord = make_coordinator(hass, client=client, options={CONF_FEED_MIN_CONFIDENCE: 50})
     data = await coord._async_update_data()
     recent = {d["species"] for d in data["recent_detections"]}
     assert recent == {"American Robin"}  # low-confidence owl filtered out
 
 
-async def test_audio_url_gated_by_option() -> None:
+async def test_audio_url_gated_by_option(hass: HomeAssistant) -> None:
     client = make_client(baseline=_BASELINE, detections=_detections())
     # Default (audio disabled) → no audio_url on records.
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
     assert data["last_detection"]["audio_url"] is None
 
     client2 = make_client(baseline=_BASELINE, detections=_detections())
-    coord2 = make_coordinator(client=client2, options={CONF_AUDIO_ENABLED: True})
+    coord2 = make_coordinator(hass, client=client2, options={CONF_AUDIO_ENABLED: True})
     data2 = await coord2._async_update_data()
     assert data2["last_detection"]["audio_url"] == "a.mp3"
 
 
-async def test_turning_audio_off_hides_the_saved_last_bird_clip() -> None:
+async def test_turning_audio_off_hides_the_saved_last_bird_clip(hass: HomeAssistant) -> None:
     """last_bird_detection is a saved record that keeps the clip it was saved
     with. Turning audio off hides it there too."""
     client = make_client(baseline=_BASELINE, detections=_detections())
-    coord = make_coordinator(client=client, options={CONF_AUDIO_ENABLED: True})
+    coord = make_coordinator(hass, client=client, options={CONF_AUDIO_ENABLED: True})
     data = await coord._async_update_data()
     assert data["last_bird_detection"]["audio_url"] == "a.mp3"
 
-    coord.config_entry.options[CONF_AUDIO_ENABLED] = False
+    hass.config_entries.async_update_entry(coord.config_entry, options={CONF_AUDIO_ENABLED: False})
     data = await coord._async_update_data()
     assert data["last_bird_detection"]["audio_url"] is None
     assert data["last_detection"]["audio_url"] is None
 
 
-async def test_diel_peak_hour_surfaced() -> None:
+async def test_diel_peak_hour_surfaced(hass: HomeAssistant) -> None:
     hourly = [0] * 24
     hourly[7] = 99
     tod = {"by_species": {}, "station": hourly}
     client = make_client(baseline=_BASELINE, detections=_detections(), time_of_day=tod)
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     data = await coord._async_update_data()
     assert data["peak_activity_hour"] == 7
     assert data["hourly_activity"] == hourly
 
 
-async def _poll_with_detections_error(err: Exception) -> UpdateFailed:
+async def _poll_with_detections_error(hass: HomeAssistant, err: Exception) -> UpdateFailed:
     client = make_client(detections={"detections": []})
     client.get_raw_detections.side_effect = err
-    coord = make_coordinator(client=client)
+    coord = make_coordinator(hass, client=client)
     coord.update_interval = timedelta(minutes=10)
     with pytest.raises(UpdateFailed) as excinfo:
         await coord._async_update_data()
     return excinfo.value
 
 
-async def test_rate_limit_delays_next_refresh() -> None:
-    """A Retry-After longer than the poll interval sets retry_after (2025.12+)."""
-    err = await _poll_with_detections_error(BirdWeatherError("429", retry_after=1800))
-    if _UPDATE_FAILED_TAKES_RETRY_AFTER:
+async def test_rate_limit_delays_next_refresh(hass: HomeAssistant) -> None:
+    """A Retry-After longer than the poll interval sets retry_after (2025.12+).
+
+    Gated on the version, not on the coordinator's own feature check, so a
+    broken check fails here instead of taking the other branch.
+    """
+    err = await _poll_with_detections_error(hass, BirdWeatherError("429", retry_after=1800))
+    if (MAJOR_VERSION, MINOR_VERSION) >= (2025, 12):
         assert err.retry_after == 1800
     else:
         assert getattr(err, "retry_after", None) is None
 
 
-async def test_short_retry_after_is_ignored() -> None:
+async def test_short_retry_after_is_ignored(hass: HomeAssistant) -> None:
     """A Retry-After shorter than the poll interval would poll sooner, so it's dropped."""
-    err = await _poll_with_detections_error(BirdWeatherError("429", retry_after=30))
+    err = await _poll_with_detections_error(hass, BirdWeatherError("429", retry_after=30))
     assert getattr(err, "retry_after", None) is None
 
 
-async def test_error_without_retry_after_raises_plainly() -> None:
-    err = await _poll_with_detections_error(BirdWeatherError("transport error: down"))
+async def test_error_without_retry_after_raises_plainly(hass: HomeAssistant) -> None:
+    err = await _poll_with_detections_error(hass, BirdWeatherError("transport error: down"))
     assert getattr(err, "retry_after", None) is None
 
 
@@ -351,11 +367,11 @@ async def test_base_class_attributes_dont_shadow_methods(hass: HomeAssistant) ->
     assert methods & vars(coord).keys() == set()
 
 
-def test_wikipedia_link_falls_back_to_scientific_name() -> None:
+async def test_wikipedia_link_falls_back_to_scientific_name(hass: HomeAssistant) -> None:
     # A species not in the upstream links cache (e.g. a watched species not
     # heard since a restart) still gets a Wikipedia link, templated from the
     # record's scientific name or the persisted name lookup.
-    coord = make_coordinator(client=make_client(baseline=_BASELINE, detections={}))
+    coord = make_coordinator(hass, client=make_client(baseline=_BASELINE, detections={}))
     coord._sci_names["Barred Owl"] = "Strix varia"
 
     from_record = coord._links_for("Barred Owl", "brdowl", "Strix varia")
@@ -367,8 +383,8 @@ def test_wikipedia_link_falls_back_to_scientific_name() -> None:
     assert unknown["wikipedia_url"] is None
 
 
-def test_cached_wikipedia_link_wins_over_template() -> None:
-    coord = make_coordinator(client=make_client(baseline=_BASELINE, detections={}))
+async def test_cached_wikipedia_link_wins_over_template(hass: HomeAssistant) -> None:
+    coord = make_coordinator(hass, client=make_client(baseline=_BASELINE, detections={}))
     coord._links_cache["brdowl"] = {"wikipedia_url": "https://en.wikipedia.org/wiki/Barred_owl"}
 
     links = coord._links_for("Barred Owl", "brdowl", "Strix varia")

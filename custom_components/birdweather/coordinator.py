@@ -1338,7 +1338,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (once per calendar day; idempotent). Needs the recorder + the history
         # start from the overview. No recorder → skip cleanly for the day.
         if should_poll and self._stats_imported_date != today:
-            if "recorder" not in (self.hass.config.components if self.hass else ()):
+            if "recorder" not in self.hass.config.components:
                 self._stats_imported_date = today
             elif overview.get("history_earliest"):
                 try:
