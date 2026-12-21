@@ -18,6 +18,7 @@ from custom_components.birdweather import client as client_module
 from custom_components.birdweather.client import (
     BirdWeatherClient,
     BirdWeatherError,
+    BirdWeatherNotFoundError,
     retry_after_seconds,
 )
 
@@ -105,7 +106,7 @@ async def test_get_raw_detections_emits_pipeline_shape() -> None:
 
 @pytest.mark.parametrize("method", ["get_raw_detections", "get_baseline_count"])
 async def test_inaccessible_station_raises(method) -> None:
-    with pytest.raises(BirdWeatherError, match="not publicly accessible"):
+    with pytest.raises(BirdWeatherNotFoundError, match="station not found"):
         await getattr(_client({"station": None}), method)("1")
 
 

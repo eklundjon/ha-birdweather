@@ -158,6 +158,7 @@
   "exceptions": {
     "cannot_connect": { "message": "Error communicating with BirdWeather API: {error}" },
     "invalid_token": { "message": "BirdWeather no longer accepts the station token. Re-authenticate to enter a current one" },
+    "station_not_found": { "message": "BirdWeather's API doesn't return this station. Check that the station still exists on app.birdweather.com" },
     "no_baseline": { "message": "Rarity baseline not yet available: the station's top-species fetch failed on the first poll and there is no saved baseline. Setup retries on its own" }
   }
 }

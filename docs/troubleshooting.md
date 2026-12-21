@@ -26,6 +26,10 @@ Removing a saved token is refused while the public API can't see the station (*T
 
 When the public API can't see the station, the integration reads BirdWeather's REST API with the saved token. That API doesn't report the PUC hardware readings, the time-of-day activity, the station's first detection and per-day history, or a station time zone. So there are no hardware sensors, **Peak activity hour** and the hourly charts are empty, **Detection history start** and the long-term statistics backfill aren't available, and "today" follows Home Assistant's time zone. Species codes, photo credits and reference links are filled from the public species list when that lookup succeeds. A station the public API can see keeps the PUC sensors, the hourly chart and the station time zone, including when a token is stored for later. See [station-token.md](station-token.md#whats-the-same-and-whats-different).
 
+## Entities are unavailable: *BirdWeather's API doesn't return this station*
+
+BirdWeather answered, but not with the station: its public API returns HTTP 404 for the station ID. That happens when the station was removed or the ID is wrong, and it isn't a network problem. Open `app.birdweather.com/stations/<id>` with the entry's station ID to check. The integration keeps trying on each poll, so if the station comes back, the entities recover by themselves.
+
 ## A new station has no detections yet
 
 The integration still sets up its sensors, including any PUC hardware readings. Recent detections shows zero, and last detection stays `unknown` until BirdWeather has a public detection for the station. An empty history is fine, including after a Home Assistant restart.
