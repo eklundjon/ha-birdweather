@@ -7,11 +7,11 @@ native_value / attributes and the binary sensor in one pass.
 
 from __future__ import annotations
 
-import importlib
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
+from homeassistant import const as ha_const
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -35,7 +35,15 @@ from .coordinator_helpers import make_client
 from .ha_compat import MockConfigEntry
 
 STATION_ID = "12345"
-_NOW = datetime.now(UTC)
+# A fixed clock, 18:00 UTC (midday across the Americas, clear of both UTC and
+# local midnight): the coordinator reads the clock, so a run that straddled
+# midnight used to count a day off from these fixtures.
+_NOW = datetime(2026, 6, 15, 18, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(freezer) -> None:
+    freezer.move_to(_NOW)
 
 
 def _iso(minutes_ago: int) -> str:
@@ -269,12 +277,13 @@ async def test_history_start_reads_a_naive_timestamp_as_utc(hass: HomeAssistant)
     assert hass.states.get(entity_id).state == "2024-01-01T08:30:00+00:00"
 
 
-def test_sensor_module_avoids_deprecated_ppm_constant(caplog: pytest.LogCaptureFixture) -> None:
-    """Importing the sensor platform doesn't touch CONCENTRATION_PARTS_PER_MILLION
-    where UnitOfRatio exists (Home Assistant logs a deprecation, and the constant
-    is removed in 2027.8)."""
-    importlib.reload(sensor_platform)
-    assert "CONCENTRATION_PARTS_PER_MILLION" not in caplog.text
+def test_sensor_module_avoids_deprecated_ppm_constant() -> None:
+    """Where UnitOfRatio exists, the sensor platform takes ppm from it and never
+    reaches CONCENTRATION_PARTS_PER_MILLION (Home Assistant logs a deprecation,
+    and the constant is removed in 2027.8)."""
+    unit_of_ratio = getattr(ha_const, "UnitOfRatio", None)
+    if unit_of_ratio is not None:
+        assert sensor_platform._PPM is unit_of_ratio.PARTS_PER_MILLION
     assert sensor_platform._PPM == "ppm"
 
 

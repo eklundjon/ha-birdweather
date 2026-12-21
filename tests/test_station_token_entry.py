@@ -41,7 +41,15 @@ TOKEN = "example-station-token"
 _COORD_REST = "custom_components.birdweather.coordinator.BirdWeatherRestClient"
 _COORD_GRAPHQL = "custom_components.birdweather.coordinator.BirdWeatherClient"
 _COMPONENT = Path(__file__).parents[1] / "custom_components" / "birdweather"
-_NOW = datetime.now(UTC)
+# A fixed clock, 18:00 UTC (midday across the Americas, clear of both UTC and
+# local midnight): the coordinator reads the clock, so a run that straddled
+# midnight used to count a day off from these fixtures.
+_NOW = datetime(2026, 6, 15, 18, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(freezer) -> None:
+    freezer.move_to(_NOW)
 
 _DETECTIONS = {
     "detections": [
