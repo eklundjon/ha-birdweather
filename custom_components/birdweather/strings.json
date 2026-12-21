@@ -101,7 +101,7 @@
             "data_description": {
               "recent_window_hours": "How far back the “Recent detections” sensor looks, and how long a species stays “recent” before it can re-fire a new/unusual/watched trigger. Default 1 hour. Longer means a fuller recent list but fewer repeat alerts.",
               "scan_interval": "How often the station is polled, in minutes (5–60, default 10). Shorter is fresher but more API load.",
-              "rarity_period_months": "Trailing months of BirdWeather topSpecies counts used to rank rarity (the notable/rarest sensors and the rarity_score on events). Default 1 month. Shorter favors recent frequency; longer trends toward all-time.",
+              "rarity_period_months": "Trailing months of BirdWeather topSpecies counts used to rank rarity (the notable/rarest sensors and the rarity_score on events). Default 12 months. Shorter favors recent frequency; longer trends toward all-time.",
               "new_species_window_days": "Trailing days for the “new species” momentum sensor — how many species were first heard here within this window. Default 30. Display-only; affects just that sensor."
             }
           }

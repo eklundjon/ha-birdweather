@@ -111,7 +111,7 @@ Most lists are rebuilt on every poll and go empty when the station is quiet. Two
 
 ## How rarity is scored
 
-`notable_species` and `rarest_species_7_d` score each species against the station's own rarity baseline: BirdWeather's top-species counts over a recent period, 1 month by default (you can change it, see [advanced.md](advanced.md)). The most commonly heard species scores close to 0. A species missing from that period scores 1.0, the same as the rarest one the station has, rather than more.
+`notable_species` and `rarest_species_7_d` score each species against the station's own rarity baseline: BirdWeather's top-species counts over a trailing period, 12 months by default (you can change it, see [advanced.md](advanced.md)). The most commonly heard species scores close to 0. A species missing from that period scores 1.0, the same as the rarest one the station has, rather than more.
 
 So a Cooper's Hawk scores as more unusual at a station that rarely hears hawks than at one that hears them every day.
 
