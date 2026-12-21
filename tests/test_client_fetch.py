@@ -75,17 +75,7 @@ def _species(cn, sci="Sci", code="code"):
     }
 
 
-# ---- get_detections / get_raw_detections ----------------------------------- #
-
-
-async def test_get_detections_normalises_nodes() -> None:
-    data = {"station": {"detections": {"nodes": [
-        {"species": _species("American Robin"), "timestamp": "t",
-         "soundscape": {"url": "a.mp3"}, "confidence": 0.9},
-    ]}}}
-    out = await _client(data).get_detections("1")
-    assert out[0]["species"] == "American Robin"
-    assert out[0]["audio_url"] == "a.mp3"
+# ---- get_raw_detections ----------------------------------------------- #
 
 
 async def test_get_raw_detections_emits_pipeline_shape() -> None:
@@ -126,15 +116,13 @@ def _detection_page(ids, *, cursor=None, has_next=False):
     }}}
 
 
-@pytest.mark.parametrize("method", ["get_detections", "get_raw_detections"])
-async def test_detection_pagination_respects_total_and_page_size(method) -> None:
+async def test_detection_pagination_respects_total_and_page_size() -> None:
     session = _PagedSession([
         _detection_page(range(100), cursor="page-1", has_next=True),
         _detection_page(range(100, 150), cursor="page-2", has_next=True),
     ])
-    result = await getattr(BirdWeatherClient(session), method)("1", first=150)
-    rows = result["detections"] if isinstance(result, dict) else result
-    assert len(rows) == 150
+    result = await BirdWeatherClient(session).get_raw_detections("1", first=150)
+    assert len(result["detections"]) == 150
     assert [r["variables"] for r in session.requests] == [
         {"id": "1", "first": 100, "after": None},
         {"id": "1", "first": 50, "after": "page-1"},
@@ -157,8 +145,8 @@ async def test_detection_pagination_deduplicates_overlapping_ids() -> None:
         _detection_page(range(100), cursor="page-1", has_next=True),
         _detection_page([99, *range(100, 199)], cursor="page-2", has_next=True),
     ])
-    result = await BirdWeatherClient(session).get_detections("1", first=200)
-    assert len(result) == 199
+    result = await BirdWeatherClient(session).get_raw_detections("1", first=200)
+    assert len(result["detections"]) == 199
     assert len(session.requests) == 2
 
 
@@ -202,14 +190,15 @@ async def test_detection_pagination_stops_at_last_page() -> None:
 @pytest.mark.parametrize("first", [0, -1])
 async def test_detection_pagination_nonpositive_limit_does_not_fetch(first) -> None:
     session = _PagedSession([])
-    assert await BirdWeatherClient(session).get_detections("1", first=first) == []
+    result = await BirdWeatherClient(session).get_raw_detections("1", first=first)
+    assert result["detections"] == []
     assert session.requests == []
 
 
 async def test_detection_pagination_truncates_oversized_response() -> None:
     session = _PagedSession([_detection_page(range(100))])
-    result = await BirdWeatherClient(session).get_detections("1", first=20)
-    assert len(result) == 20
+    result = await BirdWeatherClient(session).get_raw_detections("1", first=20)
+    assert len(result["detections"]) == 20
     assert session.requests[0]["variables"]["first"] == 20
 
 
