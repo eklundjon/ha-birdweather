@@ -37,7 +37,7 @@ This is a Home Assistant integration for [BirdWeather](https://www.birdweather.c
 - **Watched species.** Pick (or type) species you want to hear about. A device trigger fires when one is heard, and a **Watched species** sensor lists the ones your station has recorded, which you can put in the list card for a "birds of interest" view.
 - **Confidence controls.** Two optional thresholds: one hides low-confidence "maybe" detections from the feed, and one only fires alerts for confident detections. They're independent, so you can still see the maybes but only get notified about sure things. The cards show a low, medium or high confidence label.
 - **Bats.** On a bat-edition PUC, turn on bat support for bat sensors (the last bat, and bats in the last 24 hours), a bat list card that shows each bat's reported behavior, and a "bat activity" trigger. Bird counts never include bats ([details](https://github.com/eklundjon/ha-birdweather/blob/main/docs/bats.md)).
-- **PUC hardware sensors.** On a BirdWeather PUC, onboard environment readings (temperature, humidity, air pressure, sound level, air quality and light) and device-health diagnostics (battery voltage, power source, Wi-Fi signal and free SD card space). They're created automatically, and only for the hardware your station reports, so a BirdNET-Pi gets none.
+- **PUC hardware sensors.** On a BirdWeather PUC, onboard environment readings (temperature, humidity, air pressure, sound level, air quality and light) and device-health diagnostics (battery voltage, power source, Wi-Fi signal and free SD card space, disabled by default). They're created automatically, and only for the hardware your station reports, so a BirdNET-Pi gets none.
 
 ## Quick start
 
