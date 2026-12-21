@@ -7,10 +7,13 @@ from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
+from multidict import CIMultiDict, CIMultiDictProxy
+from yarl import URL
 
 from custom_components.birdweather.client import (
     BirdWeatherClient,
     BirdWeatherError,
+    BirdWeatherNotFoundError,
     _clean_station,
     _haversine_km,
     _normalise_detection,
@@ -34,7 +37,11 @@ class _Resp:
 
     def raise_for_status(self):
         if self.status >= 400:
-            raise aiohttp.ClientResponseError(None, (), status=self.status)
+            url = URL("https://app.birdweather.com/graphql")
+            info = aiohttp.RequestInfo(
+                url=url, method="POST", headers=CIMultiDictProxy(CIMultiDict()), real_url=url
+            )
+            raise aiohttp.ClientResponseError(info, (), status=self.status)
 
     async def json(self):
         return self._payload
@@ -95,6 +102,30 @@ async def test_query_graphql_errors_raise() -> None:
     c = _client(_Resp(payload={"errors": [{"message": "bad"}], "data": None}))
     with pytest.raises(BirdWeatherError):
         await c._query("q", {})
+
+
+async def test_query_http_404_is_not_found() -> None:
+    # station(id:) for an ID the public API doesn't return: HTTP 404, HTML body.
+    with pytest.raises(BirdWeatherNotFoundError) as exc:
+        await _client(_Resp(status=404))._query("q", {})
+    assert isinstance(exc.value, BirdWeatherError)
+
+
+async def test_query_other_http_errors_are_not_not_found() -> None:
+    with pytest.raises(BirdWeatherError) as exc:
+        await _client(_Resp(status=500))._query("q", {})
+    assert not isinstance(exc.value, BirdWeatherNotFoundError)
+
+
+async def test_get_station_is_none_when_the_api_answers_404() -> None:
+    assert await _client(_Resp(status=404)).get_station("999999999") is None
+
+
+async def test_get_station_still_raises_on_other_failures() -> None:
+    with pytest.raises(BirdWeatherError):
+        await _client(_Resp(status=500)).get_station("42")
+    with pytest.raises(BirdWeatherError):
+        await _client(exc=aiohttp.ClientError("boom")).get_station("42")
 
 
 async def test_get_station_clean_or_none() -> None:

@@ -1,8 +1,8 @@
 """Thin async client for the BirdWeather public GraphQL API.
 
 BirdWeather exposes a single GraphQL endpoint that serves *public* station
-data anonymously — no token needed. Private stations use the station-token REST
-API instead; see rest_client.py. This module covers the three things the integration consumes:
+data anonymously — no token needed. A station it doesn't return can be read
+through the station-token REST API instead; see rest_client.py. This module covers the three things the integration consumes:
 
   * station discovery (bounding-box + free-text search) for onboarding,
   * recent detections for a station, and
@@ -374,6 +374,15 @@ class BirdWeatherAuthError(BirdWeatherError):
     """Raised when BirdWeather rejects a station token (the REST client only)."""
 
 
+class BirdWeatherNotFoundError(BirdWeatherError):
+    """Raised when the public API doesn't return the station.
+
+    A query that names the station with `station(id:)` gets HTTP 404 (an HTML
+    page, not GraphQL) for an ID the public API doesn't know; a null `station`
+    node in a 200 reply means the same.
+    """
+
+
 class BirdWeatherSource(abc.ABC):
     """The methods the coordinator and the statistics importer call.
 
@@ -465,6 +474,8 @@ class BirdWeatherClient(BirdWeatherSource):
                 resp.raise_for_status()
                 payload = await resp.json()
         except aiohttp.ClientResponseError as err:
+            if err.status == 404:
+                raise BirdWeatherNotFoundError("station not found (HTTP 404)") from err
             raise BirdWeatherError(
                 f"transport error: {err}", retry_after=retry_after_seconds(err)
             ) from err
@@ -493,7 +504,7 @@ class BirdWeatherClient(BirdWeatherSource):
         sw: dict[str, float] | None = None,
         first: int = 25,
     ) -> list[dict[str, Any]]:
-        """Return public stations matching a free-text query and/or bounding box."""
+        """Return stations matching a free-text query and/or bounding box."""
         data = await self._query(
             _STATIONS_QUERY,
             {"query": query, "first": first, "ne": ne, "sw": sw},
@@ -501,8 +512,12 @@ class BirdWeatherClient(BirdWeatherSource):
         return [_clean_station(n) for n in data["stations"]["nodes"]]
 
     async def get_station(self, station_id: str) -> dict[str, Any] | None:
-        """Look up a single public station by ID (validation + canonical name)."""
-        data = await self._query(_STATION_QUERY, {"id": station_id})
+        """Look up a single station by ID (validation + canonical name);
+        None when the public API doesn't return it."""
+        try:
+            data = await self._query(_STATION_QUERY, {"id": station_id})
+        except BirdWeatherNotFoundError:
+            return None
         node = data.get("station")
         return _clean_station(node) if node else None
 
@@ -517,7 +532,7 @@ class BirdWeatherClient(BirdWeatherSource):
     async def nearby_stations(
         self, lat: float, lon: float, radius_km: float = 25.0, first: int = 25
     ) -> list[dict[str, Any]]:
-        """Public stations within ~radius_km of a point, nearest first.
+        """Stations within ~radius_km of a point, nearest first.
 
         Builds a bounding box from the radius (1 deg lat ~= 111 km; lon scaled
         by cos(lat)), queries it, then sorts the results by great-circle
@@ -605,7 +620,7 @@ class BirdWeatherClient(BirdWeatherSource):
             data = await self._query(_DETECTIONS_QUERY, variables)
             station = data.get("station")
             if station is None:
-                raise BirdWeatherError("Station not found or not publicly accessible")
+                raise BirdWeatherNotFoundError("station not found")
             connection = station.get("detections") or {}
             page = connection.get("nodes") or []
             page_info = connection.get("pageInfo") or {}
@@ -694,7 +709,7 @@ class BirdWeatherClient(BirdWeatherSource):
             },
         )
         if data.get("station") is None:
-            raise BirdWeatherError("Station not found or not publicly accessible")
+            raise BirdWeatherNotFoundError("station not found")
         out: list[dict[str, Any]] = []
         for n in data.get("topSpecies") or []:
             cn = (n.get("species") or {}).get("commonName")

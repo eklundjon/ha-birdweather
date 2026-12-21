@@ -22,7 +22,7 @@ The integration itself never downloads photos or audio. Bird photos are BirdWeat
 
 | Client method | GraphQL | When | Returns |
 |---|---|---|---|
-| `search_stations` / `get_station` / `nearby_stations` | `stations` / `station` | Setup (finding and checking a station) | public stations |
+| `search_stations` / `get_station` / `nearby_stations` | `stations` / `station` | Setup (finding and checking a station) | station list and details |
 | `get_station_timezone` | `station.timezone` | once per start-up, then once per local day while the station has no usable zone | the station's IANA time zone, for day boundaries |
 | `get_raw_detections` | `station.detections(first:, after:, period:)`, one page per 100 detections | every poll (the whole 24-hour window on the first poll, then only pages newer than the cached window) | every bird detection of the last 24 hours, newest first |
 | `get_baseline_count` | `station.topSpecies(period:)` | once a day | `[{bird, count}]`, the rarity baseline |
@@ -82,9 +82,9 @@ The requests run one after another; each `await` waits for the one before. The r
 
 ## Discovery (config flow)
 
-`search_stations`, `get_station` and `nearby_stations` query the public `stations` and `station` fields. The setup dialog lists public stations near Home Assistant's configured location (a bounding box, then sorted by great-circle distance), searches by name, and accepts a pasted station ID.
+`search_stations`, `get_station` and `nearby_stations` query the public `stations` and `station` fields. The setup dialog lists stations near Home Assistant's configured location (a bounding box, then sorted by great-circle distance), searches by name, and accepts a pasted station ID.
 
-`get_station` checks the chosen ID. A station node means it's valid. `None`, where the API answered but found nothing, becomes the `invalid_station` error, and a network failure becomes `cannot_connect`. See [troubleshooting.md](troubleshooting.md).
+`get_station` checks the chosen ID. A station node means it's valid. `None` becomes the `invalid_station` error, and a network failure becomes `cannot_connect`. `get_station` returns `None` both for a null `station` node and for HTTP 404, which is how the API answers any `station(id:)` query for an ID it doesn't return (with an HTML page, not GraphQL). See [troubleshooting.md](troubleshooting.md).
 
 ## The detection feed
 
@@ -208,7 +208,7 @@ When Home Assistant's recorder is running, `get_daily_history` fetches each day'
 
 ## Station-token REST API
 
-A stored station token (see [private-stations.md](private-stations.md)) is checked in `_async_setup`, on setup and on every reload. When `get_station` returns a station, the coordinator keeps `BirdWeatherClient`. When it returns nothing, or the check itself fails, the coordinator builds a `BirdWeatherRestClient` ([`rest_client.py`](../custom_components/birdweather/rest_client.py)) for that run. Both clients subclass `BirdWeatherSource` and return the same shapes, so the poll, the sensors and the events don't change. A failed visibility check uses the token so a private station still polls, and the choice stays open: each poll asks `get_station` again before it fetches anything. A station GraphQL returns switches the entry back to GraphQL on that poll, and the time zone, hourly activity and history backfill (which REST answered with empty defaults) are fetched again from GraphQL. A reply with no station settles the entry on REST until the next reload. Staying on GraphQL after a failed check would be simpler, but a truly private station would then fail every poll with no rarity baseline.
+A stored station token (see [station-token.md](station-token.md)) is checked in `_async_setup`, on setup and on every reload. When `get_station` returns a station, the coordinator keeps `BirdWeatherClient`. When it returns nothing, or the check itself fails, the coordinator builds a `BirdWeatherRestClient` ([`rest_client.py`](../custom_components/birdweather/rest_client.py)) for that run. Both clients subclass `BirdWeatherSource` and return the same shapes, so the poll, the sensors and the events don't change. A failed visibility check uses the token so a station the public API doesn't return still polls, and the choice stays open: each poll asks `get_station` again before it fetches anything. A station GraphQL returns switches the entry back to GraphQL on that poll, and the time zone, hourly activity and history backfill (which REST answered with empty defaults) are fetched again from GraphQL. A reply with no station settles the entry on REST until the next reload. Staying on GraphQL after a failed check would be simpler, but a station the public API doesn't return would then fail every poll with no rarity baseline.
 
 REST requests go to BirdWeather's [REST API v1](https://app.birdweather.com/api/v1/index.html), through the same shared `aiohttp` session and `User-Agent`:
 
@@ -256,6 +256,7 @@ At the default interval that's a handful of requests every 10 minutes (the detec
 | The detection feed fails (a network or GraphQL error) | `_async_update_data` raises `UpdateFailed`, and the entities are unavailable until the next good poll |
 | The detection feed fails with a `Retry-After` header (usually a `429`) | Same, and on Home Assistant 2025.12 and later the next poll waits as long as the header asks, capped at an hour. A delay shorter than the poll interval is ignored, since Home Assistant would otherwise poll sooner than usual. |
 | The station time zone query fails | Logged at debug level and retried next poll. Day boundaries use Home Assistant's time zone (then UTC) meanwhile. The poll still completes. |
+| The public API doesn't return the station: HTTP 404, or a null `station` node, on the rarity baseline or the bird detection feed | `BirdWeatherNotFoundError` becomes `UpdateFailed` with the `station_not_found` message, so the entities are unavailable and the entry says why, instead of reporting a transport error. The next poll tries again. |
 | The rarity baseline query fails | Logged, and the saved baseline is kept. On the very first poll, with no saved baseline, it raises `UpdateFailed` instead, so rarity isn't scored against nothing. |
 | The species history query fails on a fresh install | Logged. The 24-hour seed stands, so nothing fires wrongly during that poll, and the history is requested again on the next one. Whether the history has been folded in is saved as `history_seeded` in `species_meta`, so if Home Assistant restarts before it succeeds, the history is requested again on the next poll. |
 | The live socket can't connect or drops | Not a failure for the entities. Logged once, retried with backoff, and polling continues unchanged (see [Live detections](#live-detections-websocket)). |
@@ -263,7 +264,7 @@ At the default interval that's a handful of requests every 10 minutes (the detec
 | The public `allSpecies(ids:)` lookup fails during a REST poll | Logged at debug level. The poll keeps the REST fields, and the missed species ids are tried again next poll. |
 | The overview, sensors, time-of-day or history query fails | Logged, and the affected sensors keep their previous value (or `unknown`). The rest of the poll still completes. |
 
-Failed requests aren't retried within a poll. The next poll tries again. `BirdWeatherError` covers network errors (timeouts included), replies that aren't a JSON object, and GraphQL `errors`, on both clients, so callers only handle one kind of exception.
+Failed requests aren't retried within a poll. The next poll tries again. `BirdWeatherError` covers network errors (timeouts included), replies that aren't a JSON object, and GraphQL `errors`, on both clients, so callers only handle one kind of exception. Two subclasses carry a specific cause: `BirdWeatherAuthError` (the REST client's rejected token) and `BirdWeatherNotFoundError` (the GraphQL client's missing station).
 
 ## Diagnostics
 

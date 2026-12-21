@@ -26,6 +26,7 @@ from .client import (
     BirdWeatherAuthError,
     BirdWeatherClient,
     BirdWeatherError,
+    BirdWeatherNotFoundError,
     BirdWeatherSource,
     raw_detection_from_node,
 )
@@ -503,9 +504,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         None (not visible) switches this entry to the token's REST client.
 
         A failed check leaves the choice open. Polls use the token meanwhile,
-        so a private station still polls when the public API can't be reached,
+        so a station GraphQL doesn't return still polls when it can't be reached,
         and each poll asks again (_async_recheck_client) until GraphQL answers.
-        Staying on GraphQL instead would fail every poll of a private station.
+        Staying on GraphQL instead would fail every poll of such a station.
         """
         token = self.config_entry.data.get(CONF_STATION_TOKEN)
         if not token:
@@ -957,6 +958,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self._yearly_store.async_save(self._baseline_items)
             except BirdWeatherAuthError:
                 raise _auth_failed() from None
+            except BirdWeatherNotFoundError:
+                raise _update_failed("station_not_found") from None
             except BirdWeatherError as err:
                 _LOGGER.warning("Could not fetch rarity baseline: %s", err)
 
@@ -981,6 +984,11 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raw_all = await self._async_bird_window()
             except BirdWeatherAuthError:
                 raise _auth_failed() from None
+            except BirdWeatherNotFoundError:
+                # The public API stopped returning the station (removed, or a
+                # wrong ID). Entities go unavailable, with a message that says so
+                # rather than a transport error.
+                raise _update_failed("station_not_found") from None
             except BirdWeatherError as err:
                 self._poll_retry_after = err.retry_after
                 raise _update_failed(

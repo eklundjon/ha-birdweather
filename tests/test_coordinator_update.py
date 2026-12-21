@@ -18,7 +18,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from custom_components.birdweather.client import BirdWeatherError
+from custom_components.birdweather.client import (
+    BirdWeatherError,
+    BirdWeatherNotFoundError,
+)
 from custom_components.birdweather.const import (
     CONF_AUDIO_ENABLED,
     CONF_FEED_MIN_CONFIDENCE,
@@ -242,6 +245,26 @@ async def test_empty_baseline_does_not_mask_detection_feed_failure(hass: HomeAss
     with pytest.raises(UpdateFailed) as excinfo:
         await coord._async_update_data()
     _assert_failed_with(excinfo.value, "cannot_connect", error="unavailable")
+
+
+@pytest.mark.parametrize("failing", ["get_baseline_count", "get_raw_detections"])
+async def test_station_missing_from_the_api_fails_as_not_found(
+    hass: HomeAssistant, failing
+) -> None:
+    # A station the public API stopped returning answers HTTP 404. The entities
+    # go unavailable with that reason, not as a transport error, whether or not
+    # a baseline is saved.
+    client = make_client(baseline=_BASELINE, detections=_detections())
+    coord = make_coordinator(hass, client=client)
+    await coord._async_update_data()
+    coord._baseline_fetched_date = None
+    coord._last_poll_at = None
+    getattr(client, failing).side_effect = BirdWeatherNotFoundError("station not found")
+
+    with pytest.raises(UpdateFailed) as excinfo:
+        await coord._async_update_data()
+    _assert_failed_with(excinfo.value, "station_not_found")
+    assert excinfo.value.__cause__ is None
 
 
 @pytest.mark.parametrize("cached_baseline", [[], None, {"invalid": "cache"}])

@@ -1,7 +1,7 @@
 """Async client for BirdWeather's station-token REST API (v1).
 
-A private station isn't visible to the anonymous GraphQL API, but its owner can
-read it with the station's auth token: `GET /api/v1/stations/{token}/...`. This
+A station the anonymous GraphQL API doesn't return can still be read by its
+owner with the station's auth token: `GET /api/v1/stations/{token}/...`. This
 client subclasses `BirdWeatherSource` and returns the same shapes as
 `BirdWeatherClient`, so the rest of the pipeline doesn't know which one it's
 talking to. It does not subclass the GraphQL client.
