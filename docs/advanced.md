@@ -27,7 +27,7 @@ A collapsed section at the bottom of the form.
 | --- | --- | --- | --- |
 | **Recent window** | 1 hour | 1–24 h | How far back `recent_detections_1_h` looks. It's also how long a species has to be gone before it can set off a new, unusual or watched trigger again. A longer window gives you a longer list and fewer repeat alerts. |
 | **Poll interval** | 10 min | 5–60 min | How often the integration checks the station. Shorter is fresher but makes more requests. |
-| **Rarity baseline window** | 1 month | 1–24 months | How many months of BirdWeather's top-species counts rarity is measured against. This drives the notable and rarest sensors and the `rarity_score` on events. Shorter favors what's been common recently; longer makes it closer to all-time. |
+| **Rarity baseline window** | 12 months | 1–24 months | How many months of BirdWeather's top-species counts rarity is measured against. This drives the notable and rarest sensors and the `rarity_score` on events. Shorter favors what's been common recently; longer makes it closer to all-time. |
 | **New-species momentum window** | 30 days | 7–365 days | The window for `new_species_30_d`, which counts the species heard here for the first time in that period. It only affects that one sensor. |
 
 The rarity window is in months, not days as in the Haikubox integration, because BirdWeather provides it directly as a top-species count over a recent period. The integration doesn't have to build it from daily history.

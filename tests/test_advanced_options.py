@@ -83,6 +83,13 @@ async def test_rarity_period_months_passed_to_client(hass: HomeAssistant) -> Non
     client.get_baseline_count.assert_awaited_once_with(coord.station_id, months=6)
 
 
+async def test_rarity_period_defaults_to_twelve_months(hass: HomeAssistant) -> None:
+    client = make_client(baseline=_BASELINE, detections={"detections": []})
+    coord = make_coordinator(hass, client=client)
+    await coord._async_update_data()
+    client.get_baseline_count.assert_awaited_once_with(coord.station_id, months=12)
+
+
 async def test_new_species_window_days_affects_overview_cutoff(hass: HomeAssistant) -> None:
     client = make_client(baseline=_BASELINE, detections={"detections": []})
     coord = make_coordinator(hass, client=client, options={CONF_NEW_SPECIES_WINDOW_DAYS: 7})

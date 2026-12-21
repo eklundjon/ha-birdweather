@@ -76,10 +76,11 @@ DEFAULT_NOTABLE_RARITY_WEIGHT = 70  # percent
 NOTABILITY_WINDOW_HOURS = 24
 
 # Rarity baseline: BirdWeather's per-station topSpecies counts over a trailing
-# period stand in for Haikubox's yearly-count endpoint. Default 1 month — a
-# fixed-location station's recent frequency is a better "what's normal here"
-# signal than a calendar-year tally, and sidesteps the year-reset problem.
-RARITY_PERIOD_MONTHS = 1
+# period stand in for Haikubox's yearly-count endpoint. Default 12 months, the
+# same span as Haikubox's 365 days: a trailing year covers every season (and
+# never resets like a calendar year), while one month ranked few species and
+# tied the rest at the rarest score.
+RARITY_PERIOD_MONTHS = 12
 CONF_RARITY_PERIOD_MONTHS = "rarity_period_months"  # user-tunable (1–24 months)
 
 # Activity / diversity / new-species windows. BirdWeather serves true per-period

@@ -198,7 +198,7 @@ The bird figures use the top-level `counts` and `topSpecies` queries with `class
 
 ## Rarity baseline and time of day (daily)
 
-`get_baseline_count` returns `topSpecies` over the rarity window (1 month by default; see [advanced.md](advanced.md)) as `[{bird, count}]`, which becomes the `{species → rank}` map that rarity scoring divides by. It's birds only (`classifications: ["avian"]`), and so are the time-of-day curves and the statistics history below, which drop any rows BirdWeather classifies as bats.
+`get_baseline_count` returns `topSpecies` over the rarity window (12 months by default; see [advanced.md](advanced.md)) as `[{bird, count}]`, which becomes the `{species → rank}` map that rarity scoring divides by. It's birds only (`classifications: ["avian"]`), and so are the time-of-day curves and the statistics history below, which drop any rows BirdWeather classifies as bats.
 
 `get_time_of_day` adds up the last 7 days' half-hour counts into 24 hourly values for `peak_activity_hour`. Both refresh once per calendar day and are kept between polls.
 
