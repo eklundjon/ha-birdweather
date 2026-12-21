@@ -32,6 +32,12 @@ import aiohttp
 API_URL = "https://app.birdweather.com/graphql"
 USER_AGENT = "ha-birdweather"
 
+# Per request, for both APIs. Home Assistant's shared session waits up to 5
+# minutes, so a server that accepted the connection and then stalled held the
+# poll (or setup) that long. The slowest real query takes under a second
+# (overview and 24-hour detections, 2026-12-20), so this leaves wide margin.
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
+
 # BirdWeather launched ~2021; this lower bound is "before any station existed"
 # and serves as the from-edge of all-time windows (the API's from/to InputDuration
 # requires both ends, so there's no open-ended "since the beginning").
@@ -470,6 +476,7 @@ class BirdWeatherClient(BirdWeatherSource):
                 self._url,
                 json={"query": document, "variables": variables},
                 headers={"User-Agent": USER_AGENT},
+                timeout=REQUEST_TIMEOUT,
             ) as resp:
                 resp.raise_for_status()
                 payload = await resp.json()
@@ -482,7 +489,6 @@ class BirdWeatherClient(BirdWeatherSource):
         except aiohttp.ClientError as err:
             raise BirdWeatherError(f"transport error: {err}") from err
         except TimeoutError:
-            # Home Assistant's shared session times out only after 5 minutes.
             raise BirdWeatherError("transport error: request timed out") from None
         except ValueError as err:
             # Labelled JSON but not valid JSON (or not valid in its charset).

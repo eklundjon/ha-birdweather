@@ -148,6 +148,31 @@ def _update_failed(
     return UpdateFailed(**kwargs)
 
 
+class _FetchLog:
+    """Logs the best-effort fetches' failures once per outage.
+
+    A fetch that fails keeps being retried on every poll (the once-a-day ones
+    because their date is set only on success). Warn on its first failure,
+    log the repeats at debug, and say when it works again, so an outage logs
+    a pair of lines per fetch rather than one per poll.
+    """
+
+    def __init__(self) -> None:
+        self._failing: set[str] = set()
+
+    def failed(self, what: str, err: Exception) -> None:
+        if what in self._failing:
+            _LOGGER.debug("Still could not fetch %s: %s", what, err)
+            return
+        self._failing.add(what)
+        _LOGGER.warning("Could not fetch %s: %s", what, err)
+
+    def succeeded(self, what: str) -> None:
+        if what in self._failing:
+            self._failing.discard(what)
+            _LOGGER.info("Fetched %s again", what)
+
+
 def async_get_entry_device(
     hass: HomeAssistant, identifier: tuple[str, str], entry_id: str
 ) -> dr.DeviceEntry | None:
@@ -268,6 +293,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._station_tz_checked_date: date | None = None
         # The zone name an "unknown zone" warning was last logged for.
         self._station_tz_warned: str | None = None
+        # Which best-effort fetches are failing, so each logs once per outage.
+        self._fetch_log = _FetchLog()
         # The zone day boundaries currently use, and a counter that goes up
         # whenever that zone changes (including when it is first resolved).
         self._local_tz: tzinfo | None = None
@@ -955,13 +982,14 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
                 self._baseline_fetched_date = today
                 self._baseline_available = True
+                self._fetch_log.succeeded("rarity baseline")
                 await self._yearly_store.async_save(self._baseline_items)
             except BirdWeatherAuthError:
                 raise _auth_failed() from None
             except BirdWeatherNotFoundError:
                 raise _update_failed("station_not_found") from None
             except BirdWeatherError as err:
-                _LOGGER.warning("Could not fetch rarity baseline: %s", err)
+                self._fetch_log.failed("rarity baseline", err)
 
         if not self._baseline_available:
             raise _update_failed("no_baseline")
@@ -976,8 +1004,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._diel_by_species = diel["by_species"]
                 self._diel_station = diel["station"]
                 self._diel_fetched_date = today
+                self._fetch_log.succeeded("time-of-day activity")
             except BirdWeatherError as err:
-                _LOGGER.warning("Could not fetch time-of-day activity: %s", err)
+                self._fetch_log.failed("time-of-day activity", err)
 
         if should_poll:
             try:
@@ -1013,10 +1042,11 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     bat=True,
                 )
                 bat_all = {"detections": [dict(d) for d in self._bat_window]}
+                self._fetch_log.succeeded("bat detections")
             except BirdWeatherAuthError:
                 raise _auth_failed() from None
             except BirdWeatherError as err:
-                _LOGGER.warning("Could not fetch bat detections: %s", err)
+                self._fetch_log.failed("bat detections", err)
                 bat_all = self._cached_bat_window(poll_started)
         else:
             bat_all = self._cached_bat_window(poll_started)
@@ -1196,8 +1226,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             try:
                 known = await self._client.get_known_species(self.station_id, today=today)
             except BirdWeatherError as err:
-                _LOGGER.warning("Could not fetch the station's species history: %s", err)
+                self._fetch_log.failed("the station's species history", err)
             else:
+                self._fetch_log.succeeded("the station's species history")
                 self._history_pending = False
                 # A retry can land after new species have turned up in this
                 # poll's recent window; they are already in the all-time list.
@@ -1318,8 +1349,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     timezone=_timezone_name(local_tz),
                 )
             except BirdWeatherError as err:
-                _LOGGER.warning("Could not fetch station overview: %s", err)
+                self._fetch_log.failed("station overview", err)
                 overview = {}
+            else:
+                self._fetch_log.succeeded("station overview")
             self._cached_overview = overview
             known = overview.get("known_species")
             if known is not None and self._reconcile_species_log(set(known), now):
@@ -1336,8 +1369,10 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             try:
                 sensors = await self._client.get_sensors(self.station_id)
             except BirdWeatherError as err:
-                _LOGGER.warning("Could not fetch station sensors: %s", err)
+                self._fetch_log.failed("station sensors", err)
                 sensors = {}
+            else:
+                self._fetch_log.succeeded("station sensors")
             self._cached_sensors = sensors
         else:
             sensors = self._cached_sensors
@@ -1354,8 +1389,9 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         today, overview["history_earliest"], _timezone_name(local_tz)
                     )
                     self._stats_imported_date = today
+                    self._fetch_log.succeeded("history for statistics")
                 except BirdWeatherError as err:
-                    _LOGGER.warning("Could not import history statistics: %s", err)
+                    self._fetch_log.failed("history for statistics", err)
 
         # Today's top species (true counts), enriched with the rarity baseline.
         # These records carry photo attribution from the API; fold it into the

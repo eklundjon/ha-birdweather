@@ -55,6 +55,7 @@ from .client import (
     API_BIRDS,
     BAT,
     BIRD,
+    REQUEST_TIMEOUT,
     BirdWeatherAuthError,
     BirdWeatherClient,
     BirdWeatherError,
@@ -236,6 +237,7 @@ class BirdWeatherRestClient(BirdWeatherSource):
                 f"{self._base}/{path}",
                 params=query,
                 headers={"User-Agent": "ha-birdweather"},
+                timeout=REQUEST_TIMEOUT,
             ) as resp:
                 if resp.status in _AUTH_STATUSES:
                     raise BirdWeatherAuthError("BirdWeather rejected the station token")
