@@ -9,14 +9,39 @@ coordinator so the recorder imports stay isolated and lazy.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
 
 if TYPE_CHECKING:
+    from homeassistant.components.recorder.models import StatisticMetaData
+
     from .client import BirdWeatherSource
+
+
+def _detections_statistic_id(station_id: str) -> str:
+    return f"{DOMAIN}:station_{station_id}_daily_detections"
+
+
+def _species_statistic_id(station_id: str) -> str:
+    return f"{DOMAIN}:station_{station_id}_daily_species"
+
+
+def _metadata(**fields: Any) -> StatisticMetaData:
+    """StatisticMetaData with only the keys this Home Assistant's recorder takes.
+
+    `unit_class` is required on current versions (leaving it out warns and
+    breaks in 2026.11), but the recorder in 2025.4, the oldest supported,
+    rejects it and drops the whole import.
+    """
+    from homeassistant.components.recorder.models import (  # noqa: PLC0415
+        StatisticMetaData,
+    )
+
+    keys = StatisticMetaData.__required_keys__ | StatisticMetaData.__optional_keys__
+    return StatisticMetaData(**{k: v for k, v in fields.items() if k in keys})
 
 
 async def async_import_history_statistics(
@@ -40,7 +65,6 @@ async def async_import_history_statistics(
     from homeassistant.components.recorder.models import (  # noqa: PLC0415
         StatisticData,
         StatisticMeanType,
-        StatisticMetaData,
     )
     from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
         async_add_external_statistics,
@@ -79,12 +103,12 @@ async def async_import_history_statistics(
 
     async_add_external_statistics(
         hass,
-        StatisticMetaData(
+        _metadata(
             has_sum=True,
             mean_type=StatisticMeanType.NONE,
             name=f"{device_name} daily detections",
             source=DOMAIN,
-            statistic_id=f"{DOMAIN}:station_{station_id}_daily_detections",
+            statistic_id=_detections_statistic_id(station_id),
             unit_of_measurement="detections",
             unit_class=None,
         ),
@@ -92,12 +116,12 @@ async def async_import_history_statistics(
     )
     async_add_external_statistics(
         hass,
-        StatisticMetaData(
+        _metadata(
             has_sum=False,
             mean_type=StatisticMeanType.ARITHMETIC,
             name=f"{device_name} daily species",
             source=DOMAIN,
-            statistic_id=f"{DOMAIN}:station_{station_id}_daily_species",
+            statistic_id=_species_statistic_id(station_id),
             unit_of_measurement="species",
             unit_class=None,
         ),
