@@ -25,7 +25,9 @@ class BirdWeatherEntity(CoordinatorEntity[BirdWeatherCoordinator]):
             identifiers={(DOMAIN, self._station_id)},
             name=self.coordinator.device_name,
             manufacturer="BirdWeather",
-            model="BirdWeather Station",
+            # "PUC (bat edition)" and the like once BirdWeather has said; the
+            # generic name until then, and for a station only the token reaches.
+            model=self.coordinator.station_model or "BirdWeather Station",
             # No serial_number: a BirdWeather station ID isn't a serial number, and
             # HA's device page labels that field "Serial number" (core frontend
             # text we can't relabel). The ID stays reachable via configuration_url.

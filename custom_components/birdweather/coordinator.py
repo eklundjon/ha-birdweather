@@ -295,6 +295,11 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._station_tz_warned: str | None = None
         # Which best-effort fetches are failing, so each logs once per outage.
         self._fetch_log = _FetchLog()
+        # The device model from the station's type and edition ("PUC (bat
+        # edition)"), once BirdWeather has reported one, and the local date
+        # of the last reply without one (asked again the next local day).
+        self.station_model: str | None = None
+        self._station_model_checked_date: date | None = None
         # The zone day boundaries currently use, and a counter that goes up
         # whenever that zone changes (including when it is first resolved).
         self._local_tz: tzinfo | None = None
@@ -449,6 +454,31 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._station_timezone_generation += 1
         return resolved
 
+    async def _async_station_model(self, today: date) -> None:
+        """Learn the device model from the station's type and edition.
+
+        Asked once; a reply with no type is asked again the next local day,
+        and a failed request on the next poll. On the first poll the device
+        doesn't exist yet and the entities register it with this model; when
+        the model arrives later, the existing device is updated.
+        """
+        if self.station_model is not None or self._station_model_checked_date == today:
+            return
+        try:
+            model = await self._client.get_station_model(self.station_id)
+        except BirdWeatherError as err:
+            _LOGGER.debug("Could not fetch the station type: %s", err)
+            return
+        self._station_model_checked_date = today
+        if model is None:
+            return
+        self.station_model = model
+        device = async_get_entry_device(
+            self.hass, (DOMAIN, self.station_id), self.config_entry.entry_id
+        )
+        if device is not None and device.model != model:
+            dr.async_get(self.hass).async_update_device(device.id, model=model)
+
     async def _async_bird_window(self) -> dict[str, Any]:
         """The raw bird detections of the trailing 24 hours, before the
         confidence filter.
@@ -568,6 +598,7 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # REST has no time zone, hourly curve or daily history, and its empty
         # answers count as today's check. Ask GraphQL for them on this poll.
         self._station_tz_checked_date = None
+        self._station_model_checked_date = None
         self._diel_fetched_date = None
         self._stats_imported_date = None
 
@@ -967,6 +998,8 @@ class BirdWeatherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._local_tz or self._station_tz or dt_util.get_default_time_zone()
             )
         today = datetime.now(local_tz).date()
+        if should_poll:
+            await self._async_station_model(today)
 
         # Refresh the rarity baseline once per calendar day.
         if should_poll and self._baseline_fetched_date != today:
