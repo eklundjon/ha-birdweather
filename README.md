@@ -146,11 +146,10 @@ See [docs/troubleshooting.md](https://github.com/eklundjon/ha-birdweather/blob/m
 1. Go to **Settings → Devices & services → BirdWeather** and delete each station's entry (**⋮ → Delete**).
 2. Remove the integration's files: open BirdWeather in the Marketplace (or HACS), remove it, and restart Home Assistant.
 
-Deleting a station removes its device and sensors and its saved state (`config/.storage/birdweather.<id>.*`). Deleting the last station also removes the cards' dashboard resources. The integration keeps nothing else on disk.
+Deleting a station removes its device and sensors, its saved state (`config/.storage/birdweather.<id>.*`) and its long-term statistics (`birdweather:station_<id>_daily_detections` and `_daily_species`). Adding the station again imports its whole history again. Deleting the last station also removes the cards' dashboard resources. The integration keeps nothing else on disk.
 
 What stays:
 
-- The long-term statistics (`birdweather:station_<id>_daily_detections` and `_daily_species`) stay in the recorder database. The integration doesn't delete them.
 - Dashboard cards that use `custom:birdweather-bird-card` or `custom:birdweather-bird-list-card` show an error until you take them off the dashboard.
 - Blueprints you imported, and automations made from them.
 

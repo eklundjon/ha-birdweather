@@ -9,14 +9,55 @@ coordinator so the recorder imports stay isolated and lazy.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 
 if TYPE_CHECKING:
+    from homeassistant.components.recorder.models import StatisticMetaData
+
     from .client import BirdWeatherSource
+
+
+def _detections_statistic_id(station_id: str) -> str:
+    return f"{DOMAIN}:station_{station_id}_daily_detections"
+
+
+def _species_statistic_id(station_id: str) -> str:
+    return f"{DOMAIN}:station_{station_id}_daily_species"
+
+
+def _metadata(**fields: Any) -> StatisticMetaData:
+    """StatisticMetaData with only the keys this Home Assistant's recorder takes.
+
+    `unit_class` is required on current versions (leaving it out warns and
+    breaks in 2026.11), but the recorder in 2025.4, the oldest supported,
+    rejects it and drops the whole import.
+    """
+    from homeassistant.components.recorder.models import (  # noqa: PLC0415
+        StatisticMetaData,
+    )
+
+    keys = StatisticMetaData.__required_keys__ | StatisticMetaData.__optional_keys__
+    return StatisticMetaData(**{k: v for k, v in fields.items() if k in keys})
+
+
+@callback
+def async_clear_history_statistics(hass: HomeAssistant, station_id: str) -> None:
+    """Delete a station's long-term statistics, if the recorder is running.
+
+    Called when the entry is removed. Re-adding the station imports its whole
+    history again on the first poll.
+    """
+    if "recorder" not in hass.config.components:
+        return
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+
+    get_instance(hass).async_clear_statistics(
+        [_detections_statistic_id(station_id), _species_statistic_id(station_id)]
+    )
 
 
 async def async_import_history_statistics(
@@ -33,14 +74,14 @@ async def async_import_history_statistics(
     and species richness (a daily `mean`). Re-runs daily and is idempotent on
     (statistic_id, day), so it fills yesterday and corrects late data.
 
-    Full re-import each day keeps the cumulative sum correct without tracking
-    state; fine at typical history lengths — a busy multi-year station could
-    instead import incrementally via get_last_statistics (TODO)."""
+    The whole history is imported every day on purpose: that corrects late
+    data on any day and keeps the cumulative sum right without tracked state,
+    and at one point per day even a multi-year history is a few thousand rows,
+    so an incremental import (get_last_statistics) would save nothing."""
     # Lazy imports: only pull in recorder internals when actually backfilling.
     from homeassistant.components.recorder.models import (  # noqa: PLC0415
         StatisticData,
         StatisticMeanType,
-        StatisticMetaData,
     )
     from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
         async_add_external_statistics,
@@ -79,12 +120,12 @@ async def async_import_history_statistics(
 
     async_add_external_statistics(
         hass,
-        StatisticMetaData(
+        _metadata(
             has_sum=True,
             mean_type=StatisticMeanType.NONE,
             name=f"{device_name} daily detections",
             source=DOMAIN,
-            statistic_id=f"{DOMAIN}:station_{station_id}_daily_detections",
+            statistic_id=_detections_statistic_id(station_id),
             unit_of_measurement="detections",
             unit_class=None,
         ),
@@ -92,12 +133,12 @@ async def async_import_history_statistics(
     )
     async_add_external_statistics(
         hass,
-        StatisticMetaData(
+        _metadata(
             has_sum=False,
             mean_type=StatisticMeanType.ARITHMETIC,
             name=f"{device_name} daily species",
             source=DOMAIN,
-            statistic_id=f"{DOMAIN}:station_{station_id}_daily_species",
+            statistic_id=_species_statistic_id(station_id),
             unit_of_measurement="species",
             unit_class=None,
         ),
