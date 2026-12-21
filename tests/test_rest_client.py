@@ -79,7 +79,7 @@ class _Session:
         self._handler = handler
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
-    def get(self, url, params=None, headers=None):
+    def get(self, url, params=None, headers=None, timeout=None):
         assert url.startswith(BASE + "/")
         path = url[len(BASE) + 1 :]
         params = dict(params or {})
@@ -533,7 +533,7 @@ async def test_url_encoded_token_is_scrubbed_too() -> None:
     encoded = "tok%2Fen%20with%20space"
 
     class _Boom:
-        def get(self, url, params=None, headers=None):
+        def get(self, url, params=None, headers=None, timeout=None):
             assert encoded in url
             raise aiohttp.InvalidURL(url)
 
@@ -550,7 +550,7 @@ async def test_token_as_the_request_url_writes_it_is_scrubbed() -> None:
     token = "abc/def="
 
     class _Boom:
-        def get(self, url, params=None, headers=None):
+        def get(self, url, params=None, headers=None, timeout=None):
             raise aiohttp.ConnectionTimeoutError(f"Connection timeout to host {URL(url)}")
 
     client = BirdWeatherRestClient(_Boom(), token)  # type: ignore[arg-type]

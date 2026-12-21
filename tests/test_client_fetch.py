@@ -44,7 +44,7 @@ class _Session:
     def __init__(self, data):
         self._data = data
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, headers=None, timeout=None):
         return _Resp({"data": self._data})
 
 
@@ -56,7 +56,7 @@ class _PagedSession:
         self._pages = list(pages)
         self.requests: list[dict] = []
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, headers=None, timeout=None):
         self.requests.append(json)
         return _Resp({"data": self._pages.pop(0)})
 
@@ -515,7 +515,7 @@ async def test_query_carries_retry_after_on_http_error() -> None:
             raise _rate_limited_error("1800")
 
     class _RateLimitedSession:
-        def post(self, url, json=None, headers=None):
+        def post(self, url, json=None, headers=None, timeout=None):
             return _RateLimitedResp({})
 
     client = BirdWeatherClient(_RateLimitedSession())

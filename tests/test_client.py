@@ -51,7 +51,7 @@ class _Session:
         self._resp = resp
         self._exc = exc
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, headers=None, timeout=None):
         if self._exc is not None:
             raise self._exc
         return self._resp
@@ -139,7 +139,7 @@ class _SpeciesPages:
         self._payloads = list(payloads)
         self.calls: list[dict] = []
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, headers=None, timeout=None):
         self.calls.append(json)
         return _Resp(payload=self._payloads.pop(0))
 
