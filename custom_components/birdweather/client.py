@@ -286,6 +286,36 @@ query stationTimezone($id: ID!) {
 """
 
 
+# The station's type and PUC edition, for the device model. Its own query, like
+# the time zone, so it can't break the lookups the config flow relies on.
+_STATION_MODEL_QUERY = """
+query stationModel($id: ID!) {
+  station(id: $id) { type edition }
+}
+"""
+
+# Display names for BirdWeather's station types (the `Station.type` values its
+# schema lists). An unlisted type is shown as BirdWeather spells it.
+_STATION_TYPE_NAMES = {
+    "puc": "PUC",
+    "birdnetpi": "BirdNET-Pi",
+    "mobile": "Mobile app",
+    "stream_youtube": "YouTube stream",
+    "stream_audio": "Audio stream",
+}
+
+
+def station_model(station_type: Any, edition: Any) -> str | None:
+    """Device model for a station's type and PUC edition, e.g. "PUC (bat
+    edition)" or "BirdNET-Pi"; None without a type."""
+    if not isinstance(station_type, str) or not station_type.strip():
+        return None
+    name = _STATION_TYPE_NAMES.get(station_type.strip(), station_type.strip())
+    if isinstance(edition, str) and edition.strip():
+        return f"{name} ({edition.strip()} edition)"
+    return name
+
+
 _STATION_QUERY = """
 query station($id: ID!) {
   station(id: $id) {
@@ -462,6 +492,10 @@ class BirdWeatherSource(abc.ABC):
         """No station zone. The coordinator then uses Home Assistant's zone."""
         return None
 
+    async def get_station_model(self, station_id: str) -> str | None:
+        """No station type. The device keeps the generic model."""
+        return None
+
 
 class BirdWeatherClient(BirdWeatherSource):
     """Minimal async wrapper over the BirdWeather GraphQL API."""
@@ -534,6 +568,13 @@ class BirdWeatherClient(BirdWeatherSource):
         data = await self._query(_STATION_TIMEZONE_QUERY, {"id": station_id})
         name = (data.get("station") or {}).get("timezone")
         return (name.strip() or None) if isinstance(name, str) else None
+
+    async def get_station_model(self, station_id: str) -> str | None:
+        """The station's device model from its type and PUC edition (see
+        station_model), or None when BirdWeather reports no type."""
+        data = await self._query(_STATION_MODEL_QUERY, {"id": station_id})
+        node = data.get("station") or {}
+        return station_model(node.get("type"), node.get("edition"))
 
     async def nearby_stations(
         self, lat: float, lon: float, radius_km: float = 25.0, first: int = 25

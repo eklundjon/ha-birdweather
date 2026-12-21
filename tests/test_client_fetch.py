@@ -651,6 +651,31 @@ async def test_station_timezone_has_its_own_query() -> None:
     assert "timezone" in session.requests[0]["query"]
 
 
+@pytest.mark.parametrize(
+    ("station", "expected"),
+    [
+        ({"type": "puc", "edition": "bat"}, "PUC (bat edition)"),
+        ({"type": "puc", "edition": "standard"}, "PUC (standard edition)"),
+        ({"type": "puc", "edition": None}, "PUC"),
+        ({"type": "birdnetpi", "edition": None}, "BirdNET-Pi"),
+        ({"type": "stream_youtube"}, "YouTube stream"),
+        ({"type": "satellite", "edition": ""}, "satellite"),
+        ({"type": "", "edition": "bat"}, None),
+        ({"type": None}, None),
+        (None, None),
+    ],
+)
+async def test_get_station_model(station, expected) -> None:
+    assert await _client({"station": station}).get_station_model("1") == expected
+
+
+async def test_station_model_has_its_own_query() -> None:
+    session = _PagedSession([{"station": {"type": "puc", "edition": "bat"}}])
+    await BirdWeatherClient(session).get_station_model("1")
+    assert session.requests[0]["variables"] == {"id": "1"}
+    assert "station(id: $id) { type edition }" in session.requests[0]["query"]
+
+
 async def test_overview_periods_carry_the_timezone() -> None:
     session = _PagedSession([{}])
     await BirdWeatherClient(session).get_overview(

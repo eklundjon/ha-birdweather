@@ -19,6 +19,7 @@ from homeassistant.helpers import entity_registry as er
 
 import custom_components.birdweather as integration
 from custom_components.birdweather import sensor as sensor_platform
+from custom_components.birdweather.client import BirdWeatherError
 from custom_components.birdweather.const import (
     CONF_BAT_SUPPORT,
     CONF_FEED_MIN_CONFIDENCE,
@@ -93,6 +94,7 @@ async def _setup_entry(
     options=None,
     overview=None,
     detections=None,
+    model=None,
     **data,
 ) -> MockConfigEntry:
     entry = MockConfigEntry(
@@ -109,6 +111,7 @@ async def _setup_entry(
         time_of_day={"by_species": {}, "station": ([0] * 7 + [99] + [0] * 16)},
         sensors=sensors if sensors is not None else {},
         has_bats=has_bats,
+        model=model,
     )
     with (
         # The component-level async_setup only registers card JS + static paths
@@ -158,6 +161,43 @@ async def test_entry_setup_creates_entities_with_states(hass: HomeAssistant) -> 
     assert device is not None
     assert device.serial_number is None
     assert device.configuration_url == f"https://app.birdweather.com/stations/{STATION_ID}"
+
+
+async def test_device_model_comes_from_the_station_type(hass: HomeAssistant) -> None:
+    entry = await _setup_entry(hass, model="PUC (bat edition)")
+    device = async_get_entry_device(hass, (DOMAIN, STATION_ID), entry.entry_id)
+    assert device.model == "PUC (bat edition)"
+
+
+async def test_device_model_is_generic_without_a_station_type(hass: HomeAssistant) -> None:
+    entry = await _setup_entry(hass)
+    device = async_get_entry_device(hass, (DOMAIN, STATION_ID), entry.entry_id)
+    assert device.model == "BirdWeather Station"
+
+
+async def test_device_model_updates_when_the_type_arrives_later(hass: HomeAssistant) -> None:
+    """A lookup that fails at setup leaves the generic model; the next poll that
+    gets an answer updates the device already registered."""
+    entry = await _setup_entry(hass)
+    coordinator = entry.runtime_data
+    client = coordinator._client
+    client.get_station_model.side_effect = BirdWeatherError("unavailable")
+    coordinator.station_model = None
+    coordinator._station_model_checked_date = None
+    await coordinator.async_refresh()
+    device = async_get_entry_device(hass, (DOMAIN, STATION_ID), entry.entry_id)
+    assert device.model == "BirdWeather Station"
+
+    client.get_station_model.side_effect = None
+    client.get_station_model.return_value = "PUC (standard edition)"
+    await coordinator.async_refresh()
+    device = async_get_entry_device(hass, (DOMAIN, STATION_ID), entry.entry_id)
+    assert device.model == "PUC (standard edition)"
+    assert client.get_station_model.await_count == 3
+
+    # Known now, so it isn't asked again.
+    await coordinator.async_refresh()
+    assert client.get_station_model.await_count == 3
 
 
 async def test_setup_clears_legacy_serial_number(

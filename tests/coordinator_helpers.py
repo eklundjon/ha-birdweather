@@ -41,6 +41,7 @@ def make_client(
     has_bats: bool = False,
     known_species: list[str] | None = None,
     timezone: str | None = None,
+    model: str | None = None,
 ) -> AsyncMock:
     """An AsyncMock BirdWeatherClient with canned poll responses."""
     client = AsyncMock()
@@ -60,6 +61,7 @@ def make_client(
         return_value=known_species if known_species is not None else []
     )
     client.get_station_timezone = AsyncMock(return_value=timezone)
+    client.get_station_model = AsyncMock(return_value=model)
     return client
 
 
