@@ -18,6 +18,7 @@ from .coordinator import (
     async_get_entry_device,
 )
 from .legacy_card_loader import async_remove_legacy_card_loader
+from .statistics import async_clear_history_statistics
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -90,12 +91,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: BirdWeatherConfigEntry)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: BirdWeatherConfigEntry) -> None:
-    """Clean up a removed station's persistent .storage files.
+    """Clean up a removed station's persistent .storage files and statistics.
 
     That's the six current stores plus any legacy ones left by older versions
-    (see async_remove_stores). All stores are namespaced by station id, so
-    they're safe to delete regardless of any other configured stations.
-    (BirdWeather streams audio, so there's no on-disk media cache to remove.)
+    (see async_remove_stores), and the station's two long-term statistics.
+    Both are namespaced by station id, so they're safe to delete regardless of
+    any other configured stations. (BirdWeather streams audio, so there's no
+    on-disk media cache to remove.)
 
     The cards' dashboard resources go once no BirdWeather entries remain. By
     the time this runs HA has already dropped the entry being removed, so an
@@ -104,6 +106,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: BirdWeatherConfigEntry)
     await BirdWeatherCoordinator.async_remove_stores(
         hass, entry.data[CONF_STATION_ID]
     )
+    async_clear_history_statistics(hass, entry.data[CONF_STATION_ID])
     if not hass.config_entries.async_entries(DOMAIN):
         # Without a station the static paths go away on the next restart, so
         # the cards' resources would only 404.

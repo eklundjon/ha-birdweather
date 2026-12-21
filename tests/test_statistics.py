@@ -9,7 +9,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.birdweather.statistics import async_import_history_statistics
+from custom_components.birdweather.statistics import (
+    async_clear_history_statistics,
+    async_import_history_statistics,
+)
 
 _ADD = "homeassistant.components.recorder.statistics.async_add_external_statistics"
 
@@ -94,9 +97,11 @@ def mock_recorder_before_hass(async_test_recorder) -> None:
     needs (the suite's autouse fixtures would otherwise set up `hass` first)."""
 
 
-async def test_import_reaches_a_real_recorder(recorder_mock, hass: HomeAssistant) -> None:
-    """The import lands in a real recorder on every supported version (2025.4's
-    rejects `unit_class`, which used to drop the whole import)."""
+async def test_clear_deletes_only_this_stations_statistics(
+    recorder_mock, hass: HomeAssistant
+) -> None:
+    """Against a real recorder: the clear removes the station's two statistics
+    and leaves another station's."""
     from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
         list_statistic_ids,
     )
@@ -105,13 +110,31 @@ async def test_import_reaches_a_real_recorder(recorder_mock, hass: HomeAssistant
     client.get_daily_history = AsyncMock(
         return_value=[{"date": "2026-06-01", "total": 10, "species": 3}]
     )
-    await async_import_history_statistics(
-        hass, client, "12345", "Backyard", date(2026, 6, 1), "2026-06-01T00:00:00Z"
-    )
+    for station in ("12345", "999"):
+        await async_import_history_statistics(
+            hass, client, station, "Backyard", date(2026, 6, 1), "2026-06-01T00:00:00Z"
+        )
     await _drain(recorder_mock)
 
-    rows = await recorder_mock.async_add_executor_job(list_statistic_ids, hass)
-    assert {row["statistic_id"] for row in rows} == {
+    async def _ids() -> set[str]:
+        rows = await recorder_mock.async_add_executor_job(list_statistic_ids, hass)
+        return {row["statistic_id"] for row in rows}
+
+    assert await _ids() == {
         "birdweather:station_12345_daily_detections",
         "birdweather:station_12345_daily_species",
+        "birdweather:station_999_daily_detections",
+        "birdweather:station_999_daily_species",
     }
+
+    async_clear_history_statistics(hass, "12345")
+    await _drain(recorder_mock)
+    assert await _ids() == {
+        "birdweather:station_999_daily_detections",
+        "birdweather:station_999_daily_species",
+    }
+
+
+def test_clear_without_recorder_is_a_noop(hass: HomeAssistant) -> None:
+    assert "recorder" not in hass.config.components
+    async_clear_history_statistics(hass, "12345")

@@ -302,11 +302,14 @@ async def test_remove_entry_cleans_storage(hass: HomeAssistant, hass_storage) ->
     prefix = f"{DOMAIN}.{STATION_ID}."
     assert [k for k in hass_storage if k.startswith(prefix)]  # stores persisted
 
-    await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
+    with patch("custom_components.birdweather.async_clear_history_statistics") as clear:
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
 
-    # async_remove_entry deleted this station's per-station .storage files.
+    # async_remove_entry deleted this station's per-station .storage files,
+    # and its long-term statistics.
     assert not [k for k in hass_storage if k.startswith(prefix)]
+    clear.assert_called_once_with(hass, STATION_ID)
 
 
 _BAT_UNIQUE_IDS = {

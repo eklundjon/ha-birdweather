@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 
@@ -44,6 +44,22 @@ def _metadata(**fields: Any) -> StatisticMetaData:
     return StatisticMetaData(**{k: v for k, v in fields.items() if k in keys})
 
 
+@callback
+def async_clear_history_statistics(hass: HomeAssistant, station_id: str) -> None:
+    """Delete a station's long-term statistics, if the recorder is running.
+
+    Called when the entry is removed. Re-adding the station imports its whole
+    history again on the first poll.
+    """
+    if "recorder" not in hass.config.components:
+        return
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+
+    get_instance(hass).async_clear_statistics(
+        [_detections_statistic_id(station_id), _species_statistic_id(station_id)]
+    )
+
+
 async def async_import_history_statistics(
     hass: HomeAssistant,
     client: BirdWeatherSource,
@@ -58,9 +74,10 @@ async def async_import_history_statistics(
     and species richness (a daily `mean`). Re-runs daily and is idempotent on
     (statistic_id, day), so it fills yesterday and corrects late data.
 
-    Full re-import each day keeps the cumulative sum correct without tracking
-    state; fine at typical history lengths — a busy multi-year station could
-    instead import incrementally via get_last_statistics (TODO)."""
+    The whole history is imported every day on purpose: that corrects late
+    data on any day and keeps the cumulative sum right without tracked state,
+    and at one point per day even a multi-year history is a few thousand rows,
+    so an incremental import (get_last_statistics) would save nothing."""
     # Lazy imports: only pull in recorder internals when actually backfilling.
     from homeassistant.components.recorder.models import (  # noqa: PLC0415
         StatisticData,
