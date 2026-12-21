@@ -113,6 +113,17 @@ The automation editor offers device triggers (**When → Device**) for new speci
 
 After setup, open the integration's **Configure** dialog for live detections, the notability balance, the unusual-visitor threshold, the two confidence filters, audio, watched species, and (under **Advanced**) the time windows and poll interval. Every option, with its default and range, is in [docs/advanced.md](https://github.com/eklundjon/ha-birdweather/blob/main/docs/advanced.md).
 
+## Tested with
+
+These stations have been polled continuously on the author's Home Assistant (checked December 2026). Type and edition are what BirdWeather reports for each station, and the device page shows them as its model (e.g. "PUC (bat edition)").
+
+| Station | Type, edition | Whose | What's verified |
+|---|---|---|---|
+| BirdWeather PUC | `puc`, `standard` | a public station | everything but bats, including the hardware sensors |
+| BirdWeather PUC, bat edition | `puc`, `bat` | the author's | everything, including bats and their behaviors |
+
+BirdNET-Pis, the mobile app and audio streams registered on BirdWeather should work too, since they answer the same public API, but they haven't been tested. Expect no hardware sensors on them (those come from the PUC's onboard sensors), and no bats unless the station reports any. If yours doesn't work, please [open an issue](https://github.com/eklundjon/ha-birdweather/issues) with its diagnostics attached.
+
 ## Documentation
 
 | Topic | Doc |
