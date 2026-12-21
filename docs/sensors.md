@@ -65,10 +65,12 @@ On a BirdWeather PUC, the integration also creates sensors for the hardware on b
 | `sensor.voc` | environment | ppm (the BME688 sensor's bVOCeq) |
 | `sensor.air_quality_index` | environment | BSEC IAQ, 0–500 |
 | `sensor.light_level` | light | The broadband `clear` channel, a rough measure of brightness |
-| `sensor.battery_voltage` | system | V (diagnostic) |
-| `sensor.power_source` | system | For example USB-C (diagnostic) |
-| `sensor.wi_fi_signal` | system | dBm (diagnostic) |
-| `sensor.sd_card_free` | system | % free, with `free_gb` and `capacity_gb` attributes (diagnostic) |
+| `sensor.battery_voltage` | system | V (diagnostic, disabled by default) |
+| `sensor.power_source` | system | For example USB-C (diagnostic, disabled by default) |
+| `sensor.wi_fi_signal` | system | dBm (diagnostic, disabled by default) |
+| `sensor.sd_card_free` | system | % free, with `free_gb` and `capacity_gb` attributes (diagnostic, disabled by default) |
+
+The four system sensors are disabled on new installs. To use one, open it from the device page's Diagnostic section and turn on **Enabled** in its settings. A station added before this change keeps them as they were.
 
 ## The `detections` attribute
 

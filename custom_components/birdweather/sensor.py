@@ -153,6 +153,9 @@ HARDWARE_SENSORS: tuple[BirdWeatherSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda s: s.get("clear"),
     ),
+    # The device-health diagnostics are disabled by default: most people never
+    # look at them, and each one records a value on every poll. Enabling one in
+    # the entity settings brings it back.
     BirdWeatherSensorDescription(
         key="battery_voltage",
         translation_key="sys_battery_voltage",
@@ -162,6 +165,7 @@ HARDWARE_SENSORS: tuple[BirdWeatherSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=lambda s: s.get("batteryVoltage"),
     ),
     BirdWeatherSensorDescription(
@@ -169,6 +173,7 @@ HARDWARE_SENSORS: tuple[BirdWeatherSensorDescription, ...] = (
         translation_key="sys_power_source",
         suite="system",
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=lambda s: s.get("powerSource"),
     ),
     BirdWeatherSensorDescription(
@@ -180,6 +185,7 @@ HARDWARE_SENSORS: tuple[BirdWeatherSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=lambda s: s.get("wifiRssi"),
     ),
     BirdWeatherSensorDescription(
@@ -190,6 +196,7 @@ HARDWARE_SENSORS: tuple[BirdWeatherSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=_sd_free_pct,
         attrs_fn=_sd_attrs,
     ),

@@ -254,6 +254,14 @@ async def test_entry_setup_creates_puc_hardware_entities(hass: HomeAssistant) ->
     voc = next(e for e in entities if e.unique_id == f"{STATION_ID}_voc")
     assert hass.states.get(voc.entity_id).attributes["unit_of_measurement"] == "ppm"
 
+    # The device-health diagnostics are registered but disabled by default.
+    disabled = {
+        e.unique_id.removeprefix(f"{STATION_ID}_")
+        for e in entities
+        if e.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    }
+    assert disabled == {"battery_voltage", "power_source", "wifi_rssi", "sd_free"}
+
 
 async def test_hardware_entities_appear_when_a_suite_first_reports(
     hass: HomeAssistant,
