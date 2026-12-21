@@ -29,12 +29,12 @@ async def main(lat: float, lon: float) -> None:
             return
 
         sid = stations[0]["id"]
-        print(f"\n== get_detections(station {sid}, first=3) ==")
-        for det in await bw.get_detections(sid, first=3):
-            print(f"  {det['last_seen']}  {det['species']:22} "
-                  f"conf={det['confidence']:.2f} {det['certainty']}")
-            print(f"      img={bool(det['image_url'])} audio={bool(det['audio_url'])} "
-                  f"ebird={det['sp_code']}")
+        print(f"\n== get_raw_detections(station {sid}, first=3) ==")
+        raw = await bw.get_raw_detections(sid, first=3)
+        for det in raw["detections"]:
+            print(f"  {det['dt']}  {det['cn']:22} conf={det['confidence']:.2f}")
+            print(f"      img={bool(det['image'])} audio={bool(det['audio'])} "
+                  f"ebird={det['spCode']}")
 
         print(f"\n== get_baseline_count(station {sid}, 1 month) ==")
         counts = await bw.get_baseline_count(sid, months=1, limit=8)

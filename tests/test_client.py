@@ -16,7 +16,6 @@ from custom_components.birdweather.client import (
     BirdWeatherNotFoundError,
     _clean_station,
     _haversine_km,
-    _normalise_detection,
     _parse_image_credit,
     _species_attribution,
 )
@@ -242,36 +241,6 @@ def test_clean_station_passes_through() -> None:
     assert out["type"] == "puc"
     assert out["coords"] == {"lat": 1, "lon": 2}
     assert out["latest_detection_at"] == "t"
-
-
-# ---- _normalise_detection (singular) --------------------------------------- #
-
-
-def test_normalise_detection_maps_species_and_extras() -> None:
-    node = {
-        "species": {
-            "commonName": "American Robin", "scientificName": "Turdus migratorius",
-            "ebirdCode": "amerob", "imageUrl": "i.jpg", "thumbnailUrl": "t.jpg",
-            "ebirdUrl": "e", "wikipediaUrl": "w",
-            "imageCredit": '<a href="//commons.wikimedia.org/wiki/User:Cred">Cred</a>',
-        },
-        "timestamp": "2026-06-01T12:00:00Z",
-        "confidence": 0.9, "score": 1, "certainty": "likely",
-        "soundscape": {"url": "s.mp3"},
-    }
-    out = _normalise_detection(node)
-    assert out["species"] == "American Robin"
-    assert out["sp_code"] == "amerob"
-    assert out["audio_url"] == "s.mp3"
-    assert out["confidence"] == 0.9
-    assert out["image_credit"] == "Cred"
-    assert out["image_credit_url"] == "https://commons.wikimedia.org/wiki/User:Cred"
-
-
-def test_normalise_detection_handles_missing_species() -> None:
-    out = _normalise_detection({"timestamp": "t"})
-    assert out["species"] is None
-    assert out["audio_url"] is None
 
 
 # ---- _haversine_km --------------------------------------------------------- #

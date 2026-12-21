@@ -555,24 +555,6 @@ class BirdWeatherClient(BirdWeatherSource):
 
     # --- data ----------------------------------------------------------------
 
-    async def get_detections(self, station_id: str, first: int = 50) -> list[dict[str, Any]]:
-        """Most recent detections for a station, normalised to the common shape."""
-        nodes = await self._get_detection_nodes(station_id, first)
-        return [_normalise_detection(n) for n in nodes]
-
-    async def _get_detection_nodes(
-        self,
-        station_id: str,
-        first: int,
-        classifications: list[str] | None = None,
-        period: dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        """Up to `first` most recent detection nodes (see _fetch_detection_nodes)."""
-        nodes, _, _ = await self._fetch_detection_nodes(
-            station_id, first, classifications, period
-        )
-        return nodes
-
     async def _fetch_detection_nodes(
         self,
         station_id: str,
@@ -1070,28 +1052,6 @@ def raw_detection_from_node(node: dict[str, Any]) -> dict[str, Any]:
         "behavior": node.get("behavior"),
         "behavior_code": node.get("behaviorCode"),
         "behavior_confidence": node.get("behaviorConfidence"),
-        **_species_attribution(sp),
-    }
-
-
-def _normalise_detection(node: dict[str, Any]) -> dict[str, Any]:
-    """Map a BirdWeather Detection onto the haikubox `detections[]` contract,
-    carrying the extra BirdWeather-only fields (confidence/audio/links)."""
-    sp = node.get("species") or {}
-    return {
-        "species": sp.get("commonName"),
-        "scientific_name": sp.get("scientificName"),
-        "sp_code": sp.get("ebirdCode"),
-        "image_url": sp.get("imageUrl"),
-        "thumbnail_url": sp.get("thumbnailUrl"),
-        "last_seen": node.get("timestamp"),
-        # BirdWeather extras (no Haikubox equivalent):
-        "confidence": node.get("confidence"),
-        "score": node.get("score"),
-        "certainty": node.get("certainty"),
-        "audio_url": (node.get("soundscape") or {}).get("url"),
-        "ebird_url": sp.get("ebirdUrl"),
-        "wikipedia_url": sp.get("wikipediaUrl"),
         **_species_attribution(sp),
     }
 
