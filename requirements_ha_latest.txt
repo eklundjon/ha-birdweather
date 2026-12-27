@@ -19,4 +19,4 @@
 # home-assistant-bluetooth, as habluetooth>=4.0) and pip takes the newest, which
 # can break the package's own test fixtures: habluetooth 10.0.0 removed
 # util.recover_adapter, which the plugin patches at setup.
-pytest-homeassistant[bluetooth]==2026.12.2
+pytest-homeassistant[bluetooth]==2026.12.3
